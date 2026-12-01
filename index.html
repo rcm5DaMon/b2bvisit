@@ -1018,7 +1018,9 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
       let tg = tgtAll.filter((r) => !num(r['Date']) || (day(r['Date']) >= ms && day(r['Date']) <= me));
       if (!tg.length && tgtAll.length) { const lastT = Math.max(0, ...tgtAll.map((r) => monthStart(day(r['Date']) || ms))); tg = tgtAll.filter((r) => !num(r['Date']) || monthStart(day(r['Date'])) === lastT); }
       tg.forEach((r) => addSm(str(r['UNIQ SC']), titleCase(str(r['SC NAME'])), titleCase(str(r['Brand'])), 'target'));
-      const rows = [...pName.keys()].filter((x) => x).sort().map((sid) => {
+      // salesmen left out of Monitoring plan (e.g. resigning): page list EC_PLAN_HIDE
+      const hide = new Set((input.plan_hide || []).map((x) => str(x.sales_id || x)));
+      const rows = [...pName.keys()].filter((x) => x && !hide.has(x)).sort().map((sid) => {
         const p = PM.filter((x) => x.sid === sid);
         const fromPlan = p.map((x) => x.sname).filter(Boolean);
         const pdps = [...new Set(PM.filter((x) => x.sid === sid).map((x) => recDepo(sid, x.dealer)).filter(Boolean))];
@@ -1042,6 +1044,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
       return { rows, info: { holidays: meta.holidays.filter((h) => h.date >= iso(ms) && h.date <= iso(me)), month: mk, from: iso(ms), to: iso(me), plan_ref: iso(me), pjp_last: pjpLast ? iso(pjpLast) : null, plans: PM.length, weeks: weeks.map(({ a, z, days, ...w }) => w) } };
     }
     const PWs = monthKeys.map(planWatchFor);
+    meta.plan_hidden = (input.plan_hide || []).map((x) => ({ sales_id: str(x.sales_id || x), salesman: names.get(str(x.sales_id || x)) || str(x.name || ''), reason: str(x.reason || '') }));
     meta.plan_exempt = exList.map((x) => ({ ...x, salesman: names.get(x.sales_id) || x.sales_id }));
     const plan_watch = PWs.flatMap((x) => x.rows);
     meta.plan_months = PWs.map((x) => x.info);
@@ -2319,8 +2322,8 @@ window.dash = (function () {
     const b = brandNow(), sid = window.ecFmt.smId(), s = q.value.trim().toLowerCase();
     const base = d.data.filter((r) => (b === 'All' || r.brand === b) && window.ecFmt.inDepo(r) && (!sid || r.sales_id === sid));
 
-    { const hl = (MO && MO.holidays) || [], hEl = document.getElementById('pw-cal-hol'); hEl.hidden = !hl.length;
-      hEl.textContent = hl.length ? 'Libur nasional (bukan hari kerja, tidak wajib diisi): ' + hl.map((h) => d3.utcFormat('%a %-d %b')(new Date(h.date + 'T00:00:00Z')) + ' – ' + h.name).join('; ') + '.' : ''; }
+    { const hl = (MO && MO.holidays) || [], hEl = document.getElementById('pw-cal-hol'), hd = res.meta.plan_hidden || []; hEl.hidden = !hl.length && !hd.length;
+      hEl.textContent = (hl.length ? 'Libur nasional (bukan hari kerja, tidak wajib diisi): ' + hl.map((h) => d3.utcFormat('%a %-d %b')(new Date(h.date + 'T00:00:00Z')) + ' – ' + h.name).join('; ') + '. ' : '') + (hd.length ? 'Tidak ditampilkan: ' + hd.map((x) => x.salesman + (x.reason ? ' (' + x.reason + ')' : '')).join('; ') + '.' : ''); }
     // cards: one per week — salesmen whose week is not fully planned (Mon–Sat)
     tilesEl.replaceChildren(...W.map((w) => {
       const k = 'w' + w.week, inc = base.filter((r) => r[k + '_status'] !== 'ok'), empty = inc.filter((r) => r[k + '_status'] === 'none').length;
@@ -2437,6 +2440,10 @@ window.dash = (function () {
   const EC_HOLIDAYS = [
     { date: '2026-12-25', name: 'Hari Raya Natal' }
   ];
+  // ---- salesmen not shown in Monitoring plan (other pages unchanged)
+  const EC_PLAN_HIDE = [
+    { sales_id: 'ID0337262', name: 'Bagas Dewantoro Adhi', reason: 'proses resign' }
+  ];
   const EC_PLAN_EXEMPT = [
     { sales_id: 'ID0074609', from: '2026-11-03', to: '2026-11-05', reason: 'Khaedarusman pindah brand Xiaomi → Apple' },
     { sales_id: 'ID0337262', from: '2026-11-02', to: '2026-11-03', reason: 'Bagas Dewantoro Adhi baru aktif 4 Nov' }
@@ -2453,7 +2460,7 @@ window.dash = (function () {
       const miss = Object.entries({ 'Plan Visit': WANT.plan, 'Data Tracking Visit': WANT.track, 'Billing Sales B2B …': WANT.bill }).filter(([, re]) => !pick(re)).map(([n]) => n);
       if (miss.length) throw new Error('Sheet tidak ditemukan: ' + miss.join(', ') + '. Sheet di file ini: ' + wb.sheetNames.join(', ') + '.');
       say('Menghitung effective call…'); await new Promise((r) => setTimeout(r, 30));
-      const full = window.ecCompute({ plan: wb.rows[pick(WANT.plan)], track: wb.rows[pick(WANT.track)], bill: wb.rows[pick(WANT.bill)], target: pick(WANT.target) ? wb.rows[pick(WANT.target)] : null, adjust: pick(WANT.adjust) ? wb.rows[pick(WANT.adjust)] : null, exempt: [...EC_PLAN_EXEMPT, ...(pick(WANT.exempt) ? wb.rows[pick(WANT.exempt)] : [])], holidays: [...EC_HOLIDAYS, ...(pick(WANT.holidays) ? wb.rows[pick(WANT.holidays)] : [])] }, { detail: true });
+      const full = window.ecCompute({ plan: wb.rows[pick(WANT.plan)], track: wb.rows[pick(WANT.track)], bill: wb.rows[pick(WANT.bill)], target: pick(WANT.target) ? wb.rows[pick(WANT.target)] : null, adjust: pick(WANT.adjust) ? wb.rows[pick(WANT.adjust)] : null, exempt: [...EC_PLAN_EXEMPT, ...(pick(WANT.exempt) ? wb.rows[pick(WANT.exempt)] : [])], plan_hide: EC_PLAN_HIDE, holidays: [...EC_HOLIDAYS, ...(pick(WANT.holidays) ? wb.rows[pick(WANT.holidays)] : [])] }, { detail: true });
       const { detail, ...result } = full;
       const doc = { file_name: file.name, uploaded_at: new Date().toISOString() };
       try { await idbSet(KEY, { doc, result, detail }); } catch (e) { /* storage blocked: still show it */ }
