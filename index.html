@@ -318,7 +318,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
     <div class="actrow">
     <div class="upd" id="upd">
       <label class="btn" id="upload-btn" for="file-in" role="button" tabindex="0">Upload file billing baru</label>
-      <button class="btn ghost" type="button" id="dl-btn" disabled>Download data.json</button>
+      <button class="btn ghost" type="button" id="dl-btn" disabled>Download data.json.gz</button>
       <button class="btn ghost" type="button" id="clear-btn" disabled>Hapus data di browser ini</button>
       <input type="file" id="file-in" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
       <span id="upd-status" role="status">File .xlsx berisi sheet Plan Visit, Data Tracking Visit, Billing Sales B2B, Target, Adjustment Data Sales.</span>
@@ -2709,8 +2709,8 @@ window.ecPager = function (hostId, scrollSel, st, redraw) {
     document.querySelectorAll('.period').forEach((x) => { x.textContent = p.long; });
     document.querySelectorAll('.period-short').forEach((x) => { x.textContent = p.short; });
     const wn = $('weeknote'); if (wn) wn.textContent = m.weeks.map((w) => w.week + ' = ' + d3.utcFormat('%-d')(new Date(w.from + 'T00:00:00Z')) + '–' + d3.utcFormat('%-d %b')(new Date(w.to + 'T00:00:00Z'))).join(', ') + '.';
-    $('src-line').textContent = 'Data ' + p.long + ' dari ' + (doc.file_name || 'file billing') + (doc.uploaded_at ? ' · diproses ' + fmtT(doc.uploaded_at) : '') + (source === 'local' ? ' · tersimpan di browser.' : ' · data.json.');
-    $('dl-btn').disabled = false; $('clear-btn').disabled = !Object.values(months).some((x) => x.source === 'local'); $('clear-btn').title = source === 'local' ? '' : 'Data sekarang dari data.json, tidak ada data tersimpan di browser ini'; $('xl-row').hidden = !(current && current.detail);
+    $('src-line').textContent = 'Data ' + p.long + ' dari ' + (doc.file_name || 'file billing') + (doc.uploaded_at ? ' · diproses ' + fmtT(doc.uploaded_at) : '') + (source === 'local' ? ' · tersimpan di browser.' : ' · file data di GitHub.');
+    $('dl-btn').disabled = false; $('clear-btn').disabled = !Object.values(months).some((x) => x.source === 'local'); $('clear-btn').title = source === 'local' ? '' : 'Data sekarang dari file data di GitHub, tidak ada data tersimpan di browser ini'; $('xl-row').hidden = !(current && current.detail);
   }
   function setEmpty(on) { empty.hidden = !on; main.hidden = on; }
   // ---- day picker: latest day comes with the data; other days are rebuilt from the row detail
@@ -2803,11 +2803,14 @@ window.ecPager = function (hostId, scrollSel, st, redraw) {
   btn.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
 
   window.ecSave = async (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); };
-  $('dl-btn').addEventListener('click', () => {
+  $('dl-btn').addEventListener('click', async () => {
     if (!current) return;
     const all = {}; Object.entries(months).forEach(([k, m]) => { all[k] = { doc: m.doc, result: m.result, detail: m.detail }; });
-    const blob = new Blob([JSON.stringify({ version: 2, months: all })], { type: 'application/json' });
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'data.json';
+    // compressed (gzip): about 15x smaller than plain JSON, so it stays under GitHub's 25 MB upload limit
+    const json = new Blob([JSON.stringify({ version: 2, months: all })], { type: 'application/json' });
+    let blob = json, fname = 'data.json';
+    if (typeof CompressionStream !== 'undefined') { blob = await new Response(json.stream().pipeThrough(new CompressionStream('gzip'))).blob(); fname = 'data.json.gz'; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fname;
     document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   });
   $('clear-btn').addEventListener('click', async () => {
@@ -2821,7 +2824,14 @@ window.ecPager = function (hostId, scrollSel, st, redraw) {
     try { local = await idbGet(KEY2); } catch (e) { local = null; }
     try { legacy = await idbGet(KEY); } catch (e) { legacy = null; }
     if (!legacy) { try { const t = localStorage.getItem(KEY); if (t) legacy = JSON.parse(t); } catch (e) { legacy = null; } }
-    try { const r = await fetch('data.json', { cache: 'no-store' }); if (r.ok) shared = await r.json(); } catch (e) { shared = null; }
+    // shared data next to this page: data.json.gz (compressed, preferred) or data.json
+    try {
+      const r = await fetch('data.json.gz', { cache: 'no-store' });
+      if (r.ok) { const buf = new Uint8Array(await r.arrayBuffer());
+        if (buf[0] === 0x1f && buf[1] === 0x8b) shared = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
+        else shared = JSON.parse(new TextDecoder().decode(buf)); }
+    } catch (e) { shared = null; }
+    if (!shared) { try { const r = await fetch('data.json', { cache: 'no-store' }); if (r.ok) shared = await r.json(); } catch (e) { shared = null; } }
     // data.json / browser data: { months: { 'YYYY-MM': { doc, result, detail } } } or the older single-month { doc, result, detail }
     const norm = (x) => { if (!x) return {}; if (x.months) return x.months; if (x.result) { const k = mKey(x); return k ? { [k]: x } : {}; } return {}; };
     const ts = (x) => (x && x.doc && x.doc.uploaded_at) || '';
