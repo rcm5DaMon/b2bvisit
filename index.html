@@ -22,6 +22,10 @@
 <title>Dashboard Effective Call</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
+<script>
+// compliance colour: >= 95% green, < 90% red, otherwise default text colour
+window.ecCompCls = (v) => (v == null || isNaN(v) ? '' : v >= 0.95 ? 'good' : v < 0.9 ? 'bad' : '');
+</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
 <style>
 /* Layout: one working column, header with data source + upload, tabs (Latest day / Month to date), cards in auto-fit grids. Palette follows the Effective Call deck (navy, paper, steel blue, rust). */
@@ -82,8 +86,8 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
 .smsel{font:inherit;font-size:var(--cds-font-size-caption);padding:var(--cds-pad-xs) var(--cds-pad-sm);border:1px solid var(--color-border-line);border-radius:var(--cds-radius);background:var(--color-panel);color:var(--color-fg);max-width:100%;min-width:0}
 .tsum{display:flex;flex-wrap:wrap;gap:var(--cds-gap-sm) var(--cds-gap-lg);font-size:var(--cds-font-size-body);margin-bottom:var(--cds-gap-md)}
 .tsum b{font-family:var(--font-anthropic-serif);font-weight:600;font-size:1.25rem;font-variant-numeric:tabular-nums}
-@media (min-width:40rem){#dtile-sales_same_day_ec,#tile-sales_same_day_ec{grid-column:span 2}}
-#dtile-sales_same_day_ec .val,#tile-sales_same_day_ec .val{overflow-wrap:anywhere}
+@media (min-width:40rem){#dtile-sales_same_day_ec,#tile-sales_same_day_ec,#dtile-sales_call_tx,#tile-sales_call_tx{grid-column:span 2}}
+#dtile-sales_same_day_ec .val,#tile-sales_same_day_ec .val,#dtile-sales_call_tx .val,#tile-sales_call_tx .val{overflow-wrap:anywhere}
 @media (prefers-reduced-motion: reduce){*{transition:none!important}}
 </style>
 </head>
@@ -136,27 +140,202 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
 .ec .warn{color:var(--color-warn)}
 [data-dash-source-state=empty]{color:transparent}
 [data-dash-source-state=refreshing]{opacity:.5;transition:opacity var(--cds-dur-slow)}
+
+/* ===== sticky tabs + filters, tighter spacing (layout only) ===== */
+.wrap{padding-block:16px 32px}
+.ec,.ec .page{gap:16px}
+.ec .stickybar{position:sticky;top:0;z-index:30;background:var(--color-bg);display:flex;flex-direction:column;gap:0;padding:4px 0 0;margin-top:-4px;border-bottom:1px solid var(--color-border-line);box-shadow:0 6px 10px -8px rgb(0 0 0 / .25)}
+.ec .stickybar .tabs{border-bottom:1px solid var(--color-border-line);gap:2px}
+.ec .stickybar .tab{padding:8px 16px}
+.ec .stickybar .tab[aria-selected=true]{background:var(--color-panel);border-radius:var(--cds-radius) var(--cds-radius) 0 0}
+.ec .fbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 0;padding:10px 0 12px}
+.ec .fbar .filters{gap:6px;flex-wrap:nowrap;align-items:center;padding:0 24px;border-left:1px solid var(--color-border-line);min-height:32px}
+.ec .fbar .filters:first-child{padding-left:0;border-left:0}
+.ec .fbar .filters span{margin:0 4px 0 0;line-height:1}
+.ec .fbar .filters label{display:inline-flex;align-items:center}
+.ec .fbar #brand-filter{flex-wrap:wrap}
+.ec .fbar .chip{height:30px;padding:0 12px;display:inline-flex;align-items:center}
+.ec .fbar .smsel{height:30px;padding:0 8px;font-size:var(--cds-font-size-caption)}
+.ec .fbar #depo-filter{min-width:11rem}
+.ec .fbar #sm-filter{min-width:14rem;max-width:20rem}
+.ec .tiles{gap:10px}
+.ec .tile{padding:12px 14px}
+.ec .card{padding:14px 16px}
+.ec .tile .val{margin:2px 0}
+.ec .grid{gap:16px}
+.ec .card .note{margin-bottom:8px}
+.ec .chart{min-height:230px}
+@media (max-width:40rem){
+ .ec .fbar{gap:8px}
+ .ec .fbar .filters{padding:0;border-left:0}
+ .ec .fbar #brand-filter{flex:1 1 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:1px}
+ .ec .fbar #brand-filter .chip{flex:0 0 auto}
+ .ec .fbar #depo-filter-row,.ec .fbar #sm-filter-row{flex:1 1 0;min-width:0}
+ .ec .fbar #depo-filter-row label,.ec .fbar #sm-filter-row label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+ .ec .fbar #depo-filter,.ec .fbar #sm-filter{width:100%;max-width:none;min-width:0}
+}
+
+/* header actions: all buttons on one line, status text after them */
+#top .actrow{display:flex;flex-wrap:wrap;align-items:center;gap:var(--cds-gap-sm);margin-top:var(--cds-gap-md)}
+#top .actrow > .upd:not([hidden]){display:contents}
+#top .actrow #xl-btn{order:1}
+#top .actrow #upd-status,#top .actrow #xl-status{order:2;flex:1 1 12rem;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#top .actrow #upd-status.err,#top .actrow #xl-status.err{white-space:normal}
+#top .actrow #xl-status:empty{display:none}
+
+/* plan detail + plan & frekuensi tables: pager and neater rows */
+.ec .tblbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-bottom:8px}
+.ec .tblbar input.search{margin-bottom:0}
+.ec .pager{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;font-size:var(--cds-font-size-caption);color:var(--color-fg-muted)}
+.ec .pager .pg-size{display:inline-flex;align-items:center;gap:6px}
+.ec .pager .smsel{height:28px;padding:0 6px}
+.ec .pager .pg-info{font-variant-numeric:tabular-nums;color:var(--color-fg)}
+.ec .pager .pg-nav{display:inline-flex;align-items:center;gap:4px}
+.ec .pager .pg-nav[hidden]{display:none}
+.ec .pager .pg-pos{min-width:6.5rem;text-align:center;font-variant-numeric:tabular-nums}
+.ec .pg-btn{font:inherit;width:28px;height:28px;border:1px solid var(--color-border-line);border-radius:var(--cds-radius);background:var(--color-panel);color:var(--color-fg);cursor:pointer;line-height:1}
+.ec .pg-btn:hover:not(:disabled){border-color:var(--color-fg-muted)}
+.ec .pg-btn:disabled{opacity:.4;cursor:default}
+.ec .pg-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ec .tscroll{max-height:min(68vh,40rem);border:1px solid var(--color-border-line);border-radius:var(--cds-radius)}
+.ec .tscroll table{border-collapse:separate;border-spacing:0;width:100%}
+.ec .tscroll th{padding:8px 10px;border-bottom:1px solid var(--color-border-line);white-space:nowrap;font-size:var(--cds-font-size-caption);z-index:1}
+.ec .tscroll td{padding:6px 10px;border-bottom:1px solid var(--color-border-line);white-space:nowrap;vertical-align:middle;font-variant-numeric:tabular-nums}
+.ec .tscroll tbody tr:nth-child(even) td{background:color-mix(in srgb,var(--color-fg) 3%,transparent)}
+.ec .tscroll tbody tr:hover td{background:color-mix(in srgb,var(--color-fg) 7%,transparent)}
+.ec .tscroll tbody tr:last-child td{border-bottom:0}
+.ec #pd-table td:nth-child(7){white-space:normal;min-width:14rem}
+.ec #pd-table td:nth-child(3),.ec #fc-table td:nth-child(1){white-space:normal;min-width:9rem}
+.ec #pd-table td:last-child{white-space:normal;min-width:7rem}
+.ec .tfoot{display:flex;justify-content:flex-end;margin-top:8px}
+
+.ec .tblbar .pager{flex:1 1 30rem;justify-content:space-between}
+.ec .pager .pg-right{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+.ec #fc-table td:nth-child(4){white-space:normal;min-width:14rem}
+@media (max-width:40rem){.ec .tblbar .pager{flex-basis:100%}}
+
+.ec .pd-filters{gap:8px 12px}
+.ec .pd-filters select.smsel{width:9.5rem;height:32px}
+.ec .pd-filters #pd-st{width:10.5rem}
+.ec .pd-filters #pd-adj,.ec .pd-filters #pd-fs{width:8.5rem}
+.ec .pd-filters input.dsel{width:12.5rem;height:32px;font:inherit;font-size:var(--cds-font-size-caption)}
+.ec .pd-filters #pd-fq,.ec .pd-filters #pd-wk,.ec .pd-filters #fc-fq{width:7rem}
+.ec .pd-filters input[type=date]{height:32px}
+.ec .pd-filters #pd-reset{height:32px;padding-block:0}
+
+/* filter row: every control the same height, font and box */
+.ec .pd-filters label{gap:4px;font-size:12px;line-height:16px}
+.ec .pd-filters select,.ec .pd-filters input,.ec .pd-filters #pd-reset{box-sizing:border-box;height:32px;margin:0;padding:0 10px;font:inherit;font-size:13px;line-height:30px;border:1px solid var(--color-border-line);border-radius:var(--cds-radius);vertical-align:bottom}
+.ec .pd-filters select,.ec .pd-filters input{background:var(--color-panel);color:var(--color-fg)}
+.ec .pd-filters input[type=date]{width:9.5rem;padding-right:6px}
+.ec .pd-filters input[type=date]::-webkit-datetime-edit,.ec .pd-filters input[type=date]::-webkit-datetime-edit-fields-wrapper{padding:0;line-height:30px}
+.ec .pd-filters input[type=date]::-webkit-calendar-picker-indicator{margin:0;padding:0}
+.ec .pd-filters input.dsel{width:12.5rem}
+.ec .pd-filters input::placeholder{color:var(--color-fg-muted)}
+.ec .pd-filters #pd-reset{padding:0 16px;border-radius:999px;border-color:var(--accent, currentColor)}
+
+/* rows-per-page menu: always opens downward */
+.ec .pg-dd{position:relative;display:inline-block}
+.ec .pg-ddbtn{font:inherit;font-size:var(--cds-font-size-caption);height:28px;min-width:4.6rem;padding:0 26px 0 10px;text-align:left;border:1px solid var(--color-border-line);border-radius:var(--cds-radius);background:var(--color-panel);color:var(--color-fg);cursor:pointer;position:relative}
+.ec .pg-ddbtn::after{content:'';position:absolute;right:10px;top:50%;width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:translateY(-70%) rotate(45deg)}
+.ec .pg-ddbtn[aria-expanded=true]::after{transform:translateY(-30%) rotate(-135deg)}
+.ec .pg-ddbtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ec .pg-menu{position:absolute;top:calc(100% + 4px);left:0;z-index:40;list-style:none;margin:0;padding:4px;min-width:100%;background:var(--color-panel);border:1px solid var(--color-border-line);border-radius:var(--cds-radius);box-shadow:0 8px 20px rgb(0 0 0 / .25)}
+.ec .pg-menu[hidden]{display:none}
+.ec .pg-menu li{padding:5px 10px;border-radius:calc(var(--cds-radius) - 2px);cursor:pointer;color:var(--color-fg);white-space:nowrap;font-variant-numeric:tabular-nums}
+.ec .pg-menu li:hover,.ec .pg-menu li:focus{background:color-mix(in srgb,var(--color-fg) 10%,transparent);outline:none}
+.ec .pg-menu li[aria-selected=true]{font-weight:600;color:var(--accent)}
+
+/* pager below the table */
+.ec .pager.pfoot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;margin-top:10px;padding:8px 2px 0}
+.ec #pd-count,.ec #fc-count{display:none}
+.ec .pager.pfoot .pg-right{gap:12px}
+.ec .pager.pfoot .pg-info{color:var(--color-fg-muted)}
+.ec .pager.pfoot .pg-info b{color:var(--color-fg);font-weight:600}
+.ec .pager.pfoot .pg-nav{gap:0;border:1px solid var(--color-border-line);border-radius:var(--cds-radius);overflow:hidden;background:var(--color-panel)}
+.ec .pager.pfoot .pg-btn{border:0;border-radius:0;width:30px;height:28px;background:transparent}
+.ec .pager.pfoot .pg-btn + .pg-btn,.ec .pager.pfoot .pg-pos + .pg-btn,.ec .pager.pfoot .pg-btn + .pg-pos{border-left:1px solid var(--color-border-line)}
+.ec .pager.pfoot .pg-btn:hover:not(:disabled){background:color-mix(in srgb,var(--color-fg) 8%,transparent)}
+.ec .pager.pfoot .pg-pos{min-width:6rem;padding:0 10px;line-height:28px;color:var(--color-fg)}
+
+/* footer pager: list opens upward, plain text */
+.ec .pager.pfoot .pg-menu{top:auto;bottom:calc(100% + 4px)}
+.ec .pager.pfoot .pg-ddbtn,.ec .pager.pfoot .pg-btn{font-size:var(--cds-font-size-caption);font-weight:400;color:var(--color-fg-muted)}
+.ec .pager.pfoot .pg-ddbtn::after{transform:translateY(-30%) rotate(-135deg)}
+.ec .pager.pfoot .pg-ddbtn[aria-expanded=true]::after{transform:translateY(-70%) rotate(45deg)}
+.ec .pager.pfoot,.ec .pager.pfoot .pg-info,.ec .pager.pfoot .pg-info b,.ec .pager.pfoot .pg-pos,.ec .pager.pfoot .pg-size{font-size:var(--cds-font-size-caption);font-weight:400;color:var(--color-fg-muted)}
+.ec .pager.pfoot .pg-menu li[aria-selected=true]{font-weight:400;color:var(--color-fg);background:color-mix(in srgb,var(--color-fg) 10%,transparent)}
+
+/* KPI groups + hover details */
+.ec .tiles .tgroup{grid-column:1/-1;display:flex;align-items:center;gap:10px;margin:6px 0 -4px;font-size:12px;font-weight:600;letter-spacing:.02em;color:var(--color-fg-muted)}
+.ec .tiles .tgroup:first-child{margin-top:0}
+.ec .tiles .tgroup::after{content:'';flex:1;height:1px;background:var(--color-border-line)}
+.ec .lvtip,.ec td.lvcell{text-decoration:underline dotted;text-underline-offset:3px;cursor:help}
+.ec .lvtip:focus-visible,.ec td.lvcell:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ectip{position:fixed;z-index:100;max-width:min(26rem,calc(100vw - 16px));padding:10px 12px;border:1px solid var(--color-border-line);border-radius:var(--cds-radius);background:var(--color-panel);color:var(--color-fg);box-shadow:0 10px 24px rgb(0 0 0 / .3);font-size:12px;line-height:1.45;pointer-events:none}
+.ectip[hidden]{display:none}
+.ectip-h{font-weight:600;margin-bottom:6px;color:var(--color-fg)}
+.ectip{max-width:min(40rem,calc(100vw - 16px))}
+.ectip-g{display:grid;grid-template-columns:auto auto minmax(12rem,1fr) auto;column-gap:14px}
+.ectip-th{font-size:11px;color:var(--color-fg-muted);padding-bottom:4px;border-bottom:1px solid var(--color-border-line)}
+.ectip-c{padding:4px 0;border-bottom:1px solid color-mix(in srgb,var(--color-border-line) 60%,transparent);white-space:nowrap}
+.ectip-c:nth-child(4n+3){white-space:normal}
+.ectip-c.n,.ectip-th:nth-child(4){text-align:right;font-variant-numeric:tabular-nums}
+
+.ectip-g.cols{grid-template-columns:auto auto auto minmax(10rem,1fr)}
+.ectip-g.cols .ectip-c:nth-child(4n+3){white-space:nowrap}
+.ectip-g.cols .ectip-c:nth-child(4n){white-space:normal}
+.ec #pd-dupes{margin:-6px 0 0}
+
+/* month picker + comparison */
+.ec #month-pick{min-width:0;width:auto}
+@media (min-width:40.01rem){.ec .fbar .filters{padding:0 14px}.ec .fbar .filters:first-child{padding-left:0}.ec .fbar #sm-filter{min-width:11rem;max-width:14rem}.ec .fbar #depo-filter{min-width:9rem}}
+@media (max-width:40rem){.ec .fbar #month-filter-row{flex:1 1 100%}.ec .fbar #month-pick{flex:1;min-width:0}}
+.ec #mcmp-table td small.dlt{display:block;font-size:11px;color:var(--color-fg-muted);font-variant-numeric:tabular-nums}
+.ec #mcmp-table td small.dlt.up{color:var(--color-ok)}
+.ec #mcmp-table td small.dlt.dn{color:var(--color-bad)}
+.ec #mcmp-table tr.sel td{background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.ec #mcmp-table td,.ec #mcmp-table th{white-space:nowrap}
+
+/* download buttons */
+.ec .dlhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ec .dlbtn{margin-left:auto;font:inherit;font-size:12px;font-weight:500;line-height:1;padding:6px 10px 6px 26px;border:1px solid var(--color-border-line);border-radius:999px;background:transparent;color:var(--color-fg-muted);cursor:pointer;position:relative;white-space:nowrap}
+.ec .dlbtn::before{content:'';position:absolute;left:10px;top:50%;width:9px;height:9px;transform:translateY(-62%);background:linear-gradient(currentColor,currentColor) 50% 0/1.5px 70% no-repeat,linear-gradient(currentColor,currentColor) 50% 100%/100% 1.5px no-repeat}
+.ec .dlbtn::after{content:'';position:absolute;left:12px;top:50%;width:4px;height:4px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:translateY(-55%) rotate(45deg)}
+.ec .dlbtn:hover{color:var(--color-fg);border-color:var(--color-fg-muted)}
+.ec .dlbtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ec .dlbtn[aria-busy=true]{opacity:.7;cursor:progress}
+.ec .dlrow{display:flex;justify-content:flex-end;margin:0 0 -6px}
+.ec .tiles .tgroup::after{order:1}
+.ec .tiles .tgroup .dlbtn{order:2;margin-left:0;font-weight:500;letter-spacing:0}
+.ec h2.ph.dlhead .dlbtn,.ec h2 .dlbtn{font-family:inherit}
 </style>
 
 <div class="wrap"><div class="ec">
   <header id="top">
     <h1>Effective Call — Region 5 B2B</h1>
     <p class="sub" id="src-line">Memuat data terbaru…</p>
+    <div class="actrow">
     <div class="upd" id="upd">
       <label class="btn" id="upload-btn" for="file-in" role="button" tabindex="0">Upload file billing baru</label>
       <button class="btn ghost" type="button" id="dl-btn" disabled>Download data.json</button>
       <button class="btn ghost" type="button" id="clear-btn" disabled>Hapus data di browser ini</button>
       <input type="file" id="file-in" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
-      <span id="upd-status" role="status">Gunakan file Billing bulanan dengan sheet Plan Visit, Data Tracking Visit, Billing Sales B2B, Target dan Adjustment Data Sales.</span>
+      <span id="upd-status" role="status">File .xlsx berisi sheet Plan Visit, Data Tracking Visit, Billing Sales B2B, Target, Adjustment Data Sales.</span>
     </div>
     <div class="upd" id="xl-row" hidden><button class="btn ghost" type="button" id="xl-btn">Download Excel</button><span id="xl-status" role="status"></span></div>
+    </div>
   </header>
   <div class="empty" id="empty" hidden><b>Belum ada data.</b> <span id="empty-text">Upload file Billing bulanan (.xlsx dengan sheet Plan Visit, Data Tracking Visit, Billing Sales B2B, Target dan Adjustment Data Sales) lewat tombol di atas. File diproses di browser Anda dan tidak dikirim ke mana pun.</span></div>
   <div id="main" class="page">
+  <div class="stickybar">
   <div class="tabs" role="tablist" aria-label="Tampilan"><button class="tab" role="tab" data-tab="daily" id="daily-tab">Harian</button><button class="tab" role="tab" data-tab="weekly" id="weekly-tab">Mingguan</button><button class="tab" role="tab" data-tab="mtd" id="mtd-tab">Bulan berjalan</button><button class="tab" role="tab" data-tab="plan" id="plan-tab">Monitoring plan</button><button class="tab" role="tab" data-tab="plandet" id="plandet-tab">Detail plan</button><button class="tab" role="tab" data-tab="freq" id="freq-tab">Plan &amp; frekuensi</button></div>
+  <div class="fbar">
+  <div class="filters" id="month-filter-row"><label for="month-pick"><span>Bulan</span></label><select id="month-pick" class="smsel" aria-label="Bulan data"></select></div>
   <div class="filters" id="brand-filter" role="group" aria-label="Brand"><span>Brand</span></div>
   <div class="filters" id="depo-filter-row"><label for="depo-filter"><span>Depo</span></label><select id="depo-filter" class="smsel"><option value="">Semua depo</option></select></div>
   <div class="filters" id="sm-filter-row"><label for="sm-filter"><span>Salesman</span></label><select id="sm-filter" class="smsel" data-source="salesmen"><option value="">Semua salesman</option></select></div>
+  </div></div>
   <section id="daily" class="page">
     <div class="dayctl">
       <h2 class="ph"><span class="dlabel">—</span></h2>
@@ -165,21 +344,21 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
     </div>
     <p class="take" id="day-take">
       <span class="tb">Semua brand</span>:
-      <span class="dmark" data-source="daily_brand" data-field="executed">—</span> dari <span class="dmark" data-source="daily_brand" data-field="planned">—</span> plan kunjungan terlaksana,
-      <span class="dmark" data-source="daily_brand" data-field="visit_call">—</span> Visit/Call, dan <span class="dmark" data-source="daily_brand" data-field="ec_same_day">—</span> di antaranya ada billing di hari yang sama.
+      <span class="dmark" data-source="daily_brand" data-field="executed">—</span> dari <span class="dmark" data-source="daily_brand" data-field="planned">—</span> plan terlaksana ·
+      <span class="dmark" data-source="daily_brand" data-field="visit_call">—</span> Visit/Call · <span class="dmark" data-source="daily_brand" data-field="ec_same_day">—</span> EC hari sama.
     </p>
     <div class="tiles" id="day-tiles"></div>
     <div class="card" id="day-sales-card">
       <h2>Salesman pada <span class="dlabel">—</span></h2>
-      <p class="note">Terlaksana + Check-in tambahan + Di luar plan = Visit+Call. Check-in tambahan = check-in ke-2 dst. pada plan yang sudah terlaksana. Cuti/sakit dari sheet Adjustment Data Sales. Klik salesman untuk melihat hanya kunjungan dan plan terlewat miliknya di bawah. Merah = kepatuhan di bawah 50% atau 0 effective call. % EC hari sama hijau jika mencapai target 50%, merah jika di bawah. <span class="bname">Semua brand</span>.</p>
+      <p class="note">EC = Visit dengan billing di hari yang sama (Call tidak dihitung; check-in tambahan hanya dihitung jika ada billing; Call trx = Call dengan billing). Klik salesman untuk memfilter tabel di bawah. Kepatuhan hijau ≥ 95%, merah &lt; 90%. Merah juga = 0 EC; % EC hijau jika ≥ 50%. <span class="bname">Semua brand</span>.</p>
       <div class="scroll"><table id="day-sales" data-source="daily_salesman" data-row-key="date,sales_id">
-        <thead><tr><th data-field="salesman" class="l" data-k="salesman">Salesman</th><th data-field="brand" class="l" data-k="brand">Brand</th><th data-field="depo" class="l" data-k="depo">Depo</th><th data-field="planned" data-k="planned">Plan</th><th data-field="missed" data-k="missed">Terlewat</th><th data-field="compliance" data-k="compliance">Kepatuhan</th><th data-field="executed" data-k="executed">Terlaksana</th><th data-field="extra" data-k="extra">Check-in tambahan</th><th data-field="unplanned" data-k="unplanned">Di luar plan</th><th data-field="visit_call" data-k="visit_call">Visit+Call</th><th data-field="off_days" data-k="off_days">Cuti/sakit (hari)</th><th data-field="ec_same_day" data-k="ec_same_day">EC hari sama</th><th data-field="ec_same_day_pct" data-k="ec_same_day_pct">% EC hari sama</th><th data-field="sales_same_day_ec" data-k="sales_same_day_ec">Sales EC hari sama (Rp)</th></tr></thead>
+        <thead><tr><th data-field="salesman" class="l" data-k="salesman">Salesman</th><th data-field="brand" class="l" data-k="brand">Brand</th><th data-field="depo" class="l" data-k="depo">Depo</th><th data-field="planned" data-k="planned">Plan</th><th data-field="missed" data-k="missed">Terlewat</th><th data-field="compliance" data-k="compliance">Kepatuhan</th><th data-field="executed" data-k="executed">Terlaksana</th><th data-field="extra" data-k="extra">Check-in tambahan</th><th data-field="unplanned" data-k="unplanned">Di luar plan</th><th data-field="visits" data-k="visits">Visit</th><th data-field="calls" data-k="calls">Call</th><th data-field="off_days" data-k="off_days">Cuti/sakit (hari)</th><th data-field="ec_same_day" data-k="ec_same_day">EC hari sama</th><th data-field="ec_same_day_pct" data-k="ec_same_day_pct">% EC hari sama</th><th data-field="ec_plan_pct" data-k="ec_plan_pct">EC sesuai plan</th><th data-field="ec_off_pct" data-k="ec_off_pct">EC luar plan</th><th data-field="call_tx" data-k="call_tx">Call trx</th><th data-field="sales_same_day_ec" data-k="sales_same_day_ec">Sales EC hari sama (Rp)</th></tr></thead>
         <tbody></tbody></table></div>
     </div>
     <div class="grid">
       <div class="card" id="day-visits-card">
         <h2>Visit dan call</h2>
-        <p class="note"><span class="dlabel">—</span> · <span class="bname">Semua brand</span><span class="smname"></span>. Billing hari sama = salesman tersebut ada billing ke dealer itu di hari yang sama.</p>
+        <p class="note"><span class="dlabel">—</span> · <span class="bname">Semua brand</span><span class="smname"></span>. Billing hari sama = ada billing ke dealer itu di hari kunjungan.</p>
         <input class="search" id="visit-search" type="search" placeholder="Cari dealer atau salesman" aria-label="Cari kunjungan">
         <div class="scroll"><table id="day-visits" data-source="daily_visits" data-row-key="visit_id">
           <thead><tr><th data-field="time" class="l">Jam</th><th data-field="salesman" class="l">Salesman</th><th data-field="depo" class="l">Depo</th><th data-field="dealer" class="l">Dealer</th><th data-field="activity" class="l">Jenis</th><th data-field="plan_status" class="l">Status plan</th><th data-field="hasil_visit" class="l">Hasil visit</th><th data-field="effective_same_day" class="l">Billing hari sama</th><th data-field="same_day_sales">Sales (Rp)</th></tr></thead>
@@ -187,7 +366,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
       </div>
       <div class="card" id="day-missed-card">
         <h2>Plan terlewat</h2>
-        <p class="note">Dealer yang di-plan tapi tidak ada Visit/Call di hari itu. “Dikunjungi minggu sama” = dikunjungi di hari lain pada minggu yang sama. <span class="bname">Semua brand</span><span class="smname"></span>.</p>
+        <p class="note">Plan tanpa Visit/Call di hari itu. “Dikunjungi minggu sama” = dikunjungi hari lain di minggu itu. <span class="bname">Semua brand</span><span class="smname"></span>.</p>
         <div class="scroll"><table id="day-missed" data-source="daily_missed" data-row-key="plan_key">
           <thead><tr><th data-field="salesman" class="l">Salesman</th><th data-field="depo" class="l">Depo</th><th data-field="dealer" class="l">Dealer</th><th data-field="visited_same_week" class="l">Dikunjungi minggu sama</th></tr></thead>
           <tbody></tbody></table></div>
@@ -198,24 +377,29 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
 
   <div id="mtd-head">
     <h2 class="ph">Bulan berjalan · <span class="period-short">—</span></h2>
-    <p class="sub">Plan Visit, Data Tracking Visit dan Billing Sales B2B. Sales = Total Nett Amount No Tax. Salesman dan dealer yang sama, dari tanggal 1 sampai tanggal kunjungan terakhir di sheet Data Tracking Visit.</p>
+    <p class="sub">Sales = Total Nett Amount No Tax · tanggal 1 s.d. kunjungan terakhir.</p>
     <p class="take" id="takeaway">
-      <span class="tb">Semua brand</span>: <span data-source="kpi" data-field="compliance" data-where="brand=All" class="dash-skeleton">—</span> plan kunjungan terlaksana di hari plan;
-      <span data-source="kpi" data-field="ec_same_day_pct" data-where="brand=All" class="dash-skeleton">—</span> Visit/Call menghasilkan billing di hari yang sama, dan
-      <span data-source="kpi" data-field="pct_sales_same_day_ec" data-where="brand=All" class="dash-skeleton">—</span> sales ter-billing di hari kunjungan.
+      <span class="tb">Semua brand</span>: <span data-source="kpi" data-field="compliance" data-where="brand=All" class="dash-skeleton">—</span> plan terlaksana ·
+      <span data-source="kpi" data-field="ec_same_day_pct" data-where="brand=All" class="dash-skeleton">—</span> EC hari sama ·
+      <span data-source="kpi" data-field="pct_sales_same_day_ec" data-where="brand=All" class="dash-skeleton">—</span> sales dari EC hari sama.
     </p>
   </div>
 
   
 
   <section class="tiles" id="kpis" aria-label="Angka utama"></section>
+  <section class="card" id="mcmp-card" hidden>
+    <h2>Perbandingan bulan</h2>
+    <p class="note">Semua bulan tersimpan, dengan rentang tanggal yang sama (tanggal 1 s.d. hari data terakhir bulan berjalan) dan filter brand, depo, salesman yang sama. <span id="mcmp-state"></span> Angka kecil = selisih dari bulan sebelumnya.</p>
+    <div class="scroll"><table id="mcmp-table"><thead><tr><th>Bulan</th><th>Periode</th><th>Plan</th><th>Kepatuhan</th><th>Visit</th><th>Call</th><th>EC hari sama</th><th>EC sesuai plan</th><th>EC luar plan</th><th>Call trx</th><th>Sales (Rp)</th><th>% sales dari EC</th></tr></thead><tbody></tbody></table></div>
+  </section>
 
   <div class="grid">
     <div class="card" id="brand-card">
       <h2>Per brand</h2>
-      <p class="note"><span class="period">—</span>. Terlaksana + Check-in tambahan + Di luar plan = Visit+Call. Klik baris untuk memfilter halaman. EC = Visit/Call yang diikuti billing dari salesman tersebut ke dealer itu.</p>
+      <p class="note"><span class="period">—</span>. Klik baris untuk memfilter. EC = Visit yang diikuti billing salesman ke dealer itu; Call trx = Call dengan billing (bukan EC).</p>
       <div class="scroll"><table id="brand-table" data-source="kpi" data-row-key="brand">
-        <thead><tr><th data-field="brand">Brand</th><th data-field="planned">Plan</th><th data-field="compliance">Kepatuhan plan</th><th data-field="executed">Terlaksana</th><th data-field="extra">Check-in tambahan</th><th data-field="unplanned">Di luar plan</th><th data-field="visit_call">Visit+Call</th><th data-field="off_days">Cuti/sakit (hari)</th><th data-field="ec_same_day_pct">EC hari sama</th><th data-field="ec_same_week_pct">EC minggu sama</th><th data-field="ec_forward_pct">EC setelah visit</th><th data-field="pct_sales_same_day_ec">% sales EC hari sama</th><th data-field="sales_total">Sales (Rp)</th></tr></thead>
+        <thead><tr><th data-field="brand">Brand</th><th data-field="planned">Plan</th><th data-field="compliance">Kepatuhan plan</th><th data-field="executed">Terlaksana</th><th data-field="extra">Check-in tambahan</th><th data-field="unplanned">Di luar plan</th><th data-field="visits">Visit</th><th data-field="calls">Call</th><th data-field="off_days">Cuti/sakit (hari)</th><th data-field="ec_same_day_pct">EC hari sama</th><th data-field="ec_plan_pct">EC sesuai plan</th><th data-field="ec_off_pct">EC luar plan</th><th data-field="call_tx">Call trx</th><th data-field="ec_same_week_pct">EC minggu sama</th><th data-field="ec_forward_pct">EC setelah visit</th><th data-field="pct_sales_same_day_ec">% sales EC hari sama</th><th data-field="sales_total">Sales (Rp)</th></tr></thead>
         <tbody></tbody></table></div>
     </div>
     <div class="card" id="weekly-card">
@@ -229,19 +413,19 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
   <div class="grid">
     <div class="card" id="unplanned-card">
       <h2>EC hari sama per jenis kunjungan</h2>
-      <p class="note">Kunjungan dibagi: sesuai plan vs di luar plan. Baris ↳ adalah rincian kunjungan di luar plan. Pindah hari = dealer di-plan di hari lain pada minggu yang sama. Batang = EC hari sama; label = jumlah Visit/Call. Target EC 50%. <span class="bname">Semua brand</span>.</p>
+      <p class="note">Batang = EC hari sama (hanya Visit), label = jumlah visit, target 50%. ↳ = rincian di luar plan. Pindah hari = di-plan hari lain di minggu itu. <span class="bname">Semua brand</span>.</p>
       <div class="chart" id="unplanned-chart" data-source="unplanned"></div>
     </div>
     <div class="card" id="timing-card">
       <h2>Kapan sales EC minggu sama ter-billing?</h2>
-      <p class="note">Sales ke dealer yang dikunjungi minggu itu, menurut hari billing dibanding hari kunjungan. <span class="bname">Semua brand</span>.</p>
+      <p class="note">Hari billing dibanding hari kunjungan. <span class="bname">Semua brand</span>.</p>
       <div class="chart" id="timing-chart" data-source="timing"></div>
     </div>
   </div>
 
   <div class="card" id="extra-card">
     <h2>Check-in tambahan</h2>
-    <p class="note">Check-in ke-2 dst. oleh salesman yang sama ke dealer yang sama pada hari plan yang sudah terlaksana. Urutan berdasarkan jam check-in. Selisih merah = 10 menit atau kurang dari check-in pertama (kemungkinan check-in ganda). <span class="bname">Semua brand</span>.</p>
+    <p class="note">Check-in ke-2 dst. ke dealer yang sama di plan yang sudah terlaksana. Selisih merah = ≤ 10 menit (kemungkinan ganda). <span class="bname">Semua brand</span>.</p>
     <div class="grid xgrid">
       <div><div class="xsub">Jumlah per salesman</div><div class="chart" id="extra-chart" data-source="extra_checkins" style="min-height:120px"></div></div>
       <div style="min-width:0">
@@ -259,13 +443,13 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
     <p class="note">Klik kolom untuk mengurutkan. <span class="bname">Semua brand</span>.</p>
     <input class="search" id="sales-search" type="search" placeholder="Cari salesman" aria-label="Cari salesman">
     <div class="scroll"><table id="sales-table" data-source="salesmen" data-row-key="sales_id">
-      <thead><tr><th data-field="salesman" class="l" data-k="salesman">Salesman</th><th data-field="brand" class="l" data-k="brand">Brand</th><th data-field="depo" class="l" data-k="depo">Depo</th><th data-field="planned" data-k="planned">Plan</th><th data-field="compliance" data-k="compliance">Kepatuhan</th><th data-field="executed" data-k="executed">Terlaksana</th><th data-field="extra" data-k="extra">Check-in tambahan</th><th data-field="unplanned" data-k="unplanned">Di luar plan</th><th data-field="visit_call" data-k="visit_call">Visit+Call</th><th data-field="off_days" data-k="off_days">Cuti/sakit (hari)</th><th data-field="ec_same_day_pct" data-k="ec_same_day_pct">EC hari sama</th><th data-field="ec_same_week_pct" data-k="ec_same_week_pct">EC minggu sama</th><th data-field="sales_total" data-k="sales_total">Sales (Rp)</th><th data-field="pct_sales_same_day_ec" data-k="pct_sales_same_day_ec">% sales EC hari sama</th></tr></thead>
+      <thead><tr><th data-field="salesman" class="l" data-k="salesman">Salesman</th><th data-field="brand" class="l" data-k="brand">Brand</th><th data-field="depo" class="l" data-k="depo">Depo</th><th data-field="planned" data-k="planned">Plan</th><th data-field="compliance" data-k="compliance">Kepatuhan</th><th data-field="executed" data-k="executed">Terlaksana</th><th data-field="extra" data-k="extra">Check-in tambahan</th><th data-field="unplanned" data-k="unplanned">Di luar plan</th><th data-field="visits" data-k="visits">Visit</th><th data-field="calls" data-k="calls">Call</th><th data-field="off_days" data-k="off_days">Cuti/sakit (hari)</th><th data-field="ec_same_day_pct" data-k="ec_same_day_pct">EC hari sama</th><th data-field="ec_plan_pct" data-k="ec_plan_pct">EC sesuai plan</th><th data-field="ec_off_pct" data-k="ec_off_pct">EC luar plan</th><th data-field="call_tx" data-k="call_tx">Call trx</th><th data-field="ec_same_week_pct" data-k="ec_same_week_pct">EC minggu sama</th><th data-field="sales_total" data-k="sales_total">Sales (Rp)</th><th data-field="pct_sales_same_day_ec" data-k="pct_sales_same_day_ec">% sales EC hari sama</th></tr></thead>
       <tbody></tbody></table></div>
   </div>
 
   <div class="card" id="target-card">
     <h2>Target vs aktual per dealer</h2>
-    <p class="note">Pasangan salesman + dealer yang punya target bulan ini (sheet Target). Aktual = billing (no tax) dari salesman tersebut ke dealer itu sejak tanggal 1. Kurang = target − aktual. <span class="bname">Semua brand</span>.</p>
+    <p class="note">Dealer bertarget (sheet Target). Aktual = billing no tax sejak tanggal 1. Kurang = target − aktual. <span class="bname">Semua brand</span>.</p>
     <div class="tsum" id="target-sum"></div>
     <div class="filters" id="target-filter" role="group" aria-label="Filter dealer bertarget">
       <button class="chip" type="button" data-tf="below">Di bawah target</button><button class="chip" type="button" data-tf="none">Belum belanja</button><button class="chip" type="button" data-tf="met">Tercapai</button><button class="chip" type="button" data-tf="all">Semua dealer</button>
@@ -281,12 +465,12 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
   <section id="planw" class="page" hidden>
     <div id="pw-head">
       <div class="pg-head"><h2 class="ph">Monitoring plan · <span id="pw-month">—</span></h2><div class="pw-mrow"><label for="pw-mpick">Bulan</label> <select id="pw-mpick" aria-label="Pilih bulan monitoring plan"></select></div></div>
-      <p class="sub">Hari kerja (Sen–Sab) tanpa plan, sampai <span id="pw-cut">—</span>. <span id="pw-last"></span></p>
+      <p class="sub">Hari kerja (Sen–Sab) tanpa plan s.d. <span id="pw-cut">—</span>. <span id="pw-last"></span></p>
     </div>
     <div class="tiles" id="pw-tiles"></div>
     <div class="card" id="pw-card">
       <h2>Plan per salesman</h2>
-      <p class="note">Salesman dari Plan Visit + Target. Hari cuti, sakit, training dan lainnya tidak wajib diisi. <span class="bname">Semua brand</span>.</p>
+      <p class="note">Hari cuti/sakit/training/lainnya tidak wajib diisi. <span class="bname">Semua brand</span>.</p>
       <div class="filters" id="pw-filter" role="group" aria-label="Filter monitoring plan"></div>
       <input class="search" id="pw-search" type="search" placeholder="Cari salesman" aria-label="Cari salesman">
       <div class="scroll"><table id="pw-table" data-source="plan_watch" data-row-key="sales_id">
@@ -294,6 +478,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
         <tbody></tbody></table></div>
       <p class="note" id="pw-count"></p>
       <p class="note" id="pw-adj" hidden></p>
+      <p class="note" id="pw-dupes" hidden></p>
       <p class="note" id="pw-ex" hidden></p>
       <p class="note" id="pw-cal-hol" hidden></p>
       <p class="note" id="pw-none" hidden>Belum ada data. Upload ulang file Billing.</p>
@@ -301,8 +486,10 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
   </section>
   <section id="plandet" class="page" hidden>
     <div class="pg-head"><h2 class="ph">Detail plan · <span id="pd-month">—</span></h2><div class="pw-mrow"><label for="pd-mon">Bulan</label> <select id="pd-mon"></select></div></div>
-    <p class="sub">Semua plan dari Plan Visit, sudah termasuk penyesuaian (Adjustment Data Sales). Kunjungan terakhir: <span id="pd-cut">—</span>.</p>
+    <p class="sub">Termasuk penyesuaian (Adjustment Data Sales) · kunjungan terakhir <span id="pd-cut">—</span>.</p>
+    <p class="note" id="pd-dupes" hidden></p>
     <div class="pd-filters">
+      <label>Dealer <input type="search" id="pd-dealer" class="smsel dsel" list="pd-dealer-list" placeholder="Semua dealer" aria-label="Dealer" autocomplete="off"><datalist id="pd-dealer-list"></datalist></label>
       <label>Minggu <select id="pd-wk" class="smsel"><option value="">Semua</option></select></label>
       <label>Dari <input type="date" id="pd-from" class="smsel"></label>
       <label>Sampai <input type="date" id="pd-to" class="smsel"></label>
@@ -317,8 +504,9 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
       <h2>Daftar plan</h2>
       <p class="note">Klik judul kolom untuk mengurutkan. <span class="bname">Semua brand</span>.</p>
       <div class="pd-focus" id="pd-focus" hidden><span id="pd-focus-txt"></span><button type="button" class="btn ghost" id="pd-focus-x">Tampilkan semua plan</button></div>
-      <input class="search" id="pd-search" type="search" placeholder="Cari salesman, dealer, BP code" aria-label="Cari plan">
-      <div class="scroll"><table id="pd-table"><thead><tr id="pd-head"></tr></thead><tbody></tbody></table></div>
+      <div class="tblbar"><input class="search" id="pd-search" type="search" placeholder="Cari salesman, dealer, BP code" aria-label="Cari plan"></div>
+      <div class="scroll tscroll"><table id="pd-table"><thead><tr id="pd-head"></tr></thead><tbody></tbody></table></div>
+      <div class="pager pfoot" id="pd-pager"></div>
       <p class="note" id="pd-count"></p>
       <button type="button" class="btn ghost" id="pd-more" hidden>Tampilkan lebih banyak</button>
       <p class="note" id="pd-msg" hidden></p>
@@ -326,17 +514,19 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
   </section>
   <section id="freqp" class="page" hidden>
     <div class="pg-head"><h2 class="ph">Plan kunjungan &amp; frekuensi · <span id="fc-month">—</span></h2><div class="pw-mrow"><label for="fc-mon">Bulan</label> <select id="fc-mon"></select></div></div>
-    <p class="sub">Jumlah kunjungan ke tiap dealer dibanding frekuensi kunjungannya.</p>
+    <p class="sub">Kunjungan per dealer dibanding frekuensinya.</p>
     <div class="pd-filters">
+      <label>Dealer <input type="search" id="fc-dealer" class="smsel dsel" list="fc-dealer-list" placeholder="Semua dealer" aria-label="Dealer" autocomplete="off"><datalist id="fc-dealer-list"></datalist></label>
       <label>Frekuensi <select id="fc-fq" class="smsel"><option value="">Semua</option></select></label>
     </div>
     <div class="tiles" id="fc-tiles"></div>
     <div class="card" id="fc-card">
       <h2>Kunjungan per dealer</h2>
-      <p class="note">F1 = 1x/bulan, F2 = 2x, F4 = 4x, F8 = 8x, F12 = 12x. Kunjungan = hari dengan Visit/Call ke dealer. Plan di hari cuti, sakit, training, lainnya atau libur nasional (mis. 25 Des) mengurangi target (mis. F4 → 3). Jadwal = target × hari kerja yang sudah lewat (<span id="fc-share">—</span>). Angka kunjungan hijau = frekuensi tercapai, merah = kurang dari jadwal.</p>
+      <p class="note">F1–F12 = kunjungan per bulan. Kunjungan = hari dengan Visit/Call. Plan di hari cuti/izin atau libur mengurangi target (F4 → 3). Jadwal = target × hari kerja lewat (<span id="fc-share">—</span>). Hijau = tercapai, merah = di bawah jadwal.</p>
       <div class="filters" id="fc-chips" role="group" aria-label="Filter kunjungan vs frekuensi"></div>
-      <input class="search" id="fc-search" type="search" placeholder="Cari salesman, dealer, BP code" aria-label="Cari dealer">
-      <div class="scroll"><table id="fc-table"><thead><tr id="fc-head"></tr></thead><tbody></tbody></table></div>
+      <div class="tblbar"><input class="search" id="fc-search" type="search" placeholder="Cari salesman, dealer, BP code" aria-label="Cari dealer"></div>
+      <div class="scroll tscroll"><table id="fc-table"><thead><tr id="fc-head"></tr></thead><tbody></tbody></table></div>
+      <div class="pager pfoot" id="fc-pager"></div>
       <p class="note" id="fc-count"></p>
       <button type="button" class="btn ghost" id="fc-more" hidden>Tampilkan lebih banyak</button>
     </div>
@@ -452,6 +642,19 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
   const mode = (arr) => { const c = new Map(); arr.forEach((x) => c.set(x, (c.get(x) || 0) + 1)); let best = null, n = -1; [...c.keys()].sort().forEach((k) => { if (c.get(k) > n) { n = c.get(k); best = k; } }); return best; };
   const ratio = (a, b) => (b ? a / b : 0);
   const sum = (arr, f) => arr.reduce((t, x) => t + f(x), 0);
+  // Effective call counts Visits only; a Call with same-day billing is reported separately (call_tx)
+  const isVis = (x) => x.act === 'Visit';
+  const isPl = (x) => x.planned === true || x.plan === 'Planned';
+  // EC base: Visits, leaving out extra check-ins (2nd+ at the same dealer that day) unless that dealer was billed that day
+  const isEcB = (x) => isVis(x) && !(x.extra && !(x.sd > 0));
+  const nV = (a) => a.filter(isEcB).length;
+  const ecX = (a) => {
+    const vis = a.filter(isEcB), pv = vis.filter(isPl), uv = vis.filter((x) => !isPl(x));
+    const ecP = pv.filter((x) => x.ecd).length, ecU = uv.filter((x) => x.ecd).length;
+    return { visits: a.filter(isVis).length, ec_visits: vis.length, calls: a.filter((x) => x.act === 'Call').length, plan_visits: pv.length, off_visits: uv.length,
+      ec_plan: ecP, ec_plan_pct: ratio(ecP, pv.length), ec_off: ecU, ec_off_pct: ratio(ecU, uv.length),
+      call_tx: a.filter((x) => x.act === 'Call' && x.sd > 0).length };
+  };
 
   function checkColumns(rows, need, label) {
     if (!rows.length) return [`Sheet "${label}" has no rows.`];
@@ -510,7 +713,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
     bySid.forEach((a, sid) => {
       const i = (info || []).find((s) => s.sales_id === sid) || {};
       dd.daily_salesman.push({ date: key, sales_id: sid, salesman: i.salesman || a[0].salesman, brand: i.brand || a[0].brand, depo: i.depo || a[0].depo || '', planned: 0, executed: 0, missed: 0, compliance: 0, extra: 0,
-        visit_call: 0, unplanned: 0, ec_same_day: 0, ec_same_day_pct: 0, sales_same_day_ec: 0, sales_total: 0, pct_sales_same_day_ec: 0, ...cnt(a), off_type: a.length === 1 ? a[0].type : '' });
+        visit_call: 0, unplanned: 0, ec_same_day: 0, ec_same_day_pct: 0, visits: 0, calls: 0, plan_visits: 0, off_visits: 0, ec_plan: 0, ec_plan_pct: 0, ec_off: 0, ec_off_pct: 0, call_tx: 0, sales_same_day_ec: 0, sales_total: 0, pct_sales_same_day_ec: 0, ...cnt(a), off_type: a.length === 1 ? a[0].type : '' });
     });
     return dd;
   }
@@ -576,6 +779,12 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
       if (!fqSB.has(sb)) fqSB.set(sb, []); fqSB.get(sb).push(f); if (!fqB.has(bp)) fqB.set(bp, []); fqB.get(bp).push(f); });
     const freqOf = (sid, bp) => (fqSB.has(sid + '|' + bp) ? mode(fqSB.get(sid + '|' + bp)) : fqB.has(bp) ? mode(fqB.get(bp)) : '');
     const adjusted = adjustPlan(input.plan || [], input.adjust);
+    // duplicate plan rows: the same Sales ID + BP Code + PJP Date counts once (first row kept)
+    const planDupes = [];
+    { const seen = new Set();
+      adjusted.plan = adjusted.plan.filter((r) => { const d = day(r['PJP Date']); if (!(d > 0)) return true;
+        const k = str(r['Sales ID']) + '|' + str(r['BP Code']) + '|' + d; if (!seen.has(k)) { seen.add(k); return true; }
+        planDupes.push({ sales_id: str(r['Sales ID']), name: str(r['Sales Name'] || ''), dealer: str(r['BP Code']), dname: str(r['Dealer'] || ''), d }); return false; }); }
     input = { ...input, plan: adjusted.plan };
     const errs = [...checkColumns(input.plan, REQ.plan, 'Plan Visit'), ...checkColumns(input.track, REQ.track, 'Data Tracking Visit'), ...checkColumns(input.bill, REQ.bill, 'Billing Sales')];
     if (errs.length) throw new Error(errs.join(' '));
@@ -628,7 +837,9 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
         i, t: num(r['Tgl. Kunjungan']), d: day(r['Tgl. Kunjungan']), sc, sid: sc || '(no ID)', sname: str(r['Nama Sales']),
         act: str(r['Aktivitas']) || '(blank)', dealer: sc ? left8 : (/^\d{8}/.test(nd) ? left8 : ''),
         dname: nd.replace(/^\d{8}\s*/, ''), hasil: str(r['Hasil Visit']) || '(blank)', key: day(r['Tgl. Kunjungan']) + sc + left8,
-        dur: num(r['Durasi Kunjungan']), ket: str(r['Keterangan Hasil Visit'])
+        dur: num(r['Durasi Kunjungan']), ket: str(r['Keterangan Hasil Visit']),
+        // visit duration in minutes: column Durasi Kunjungan, else Tgl. Selesai Kunjungan − Tgl. Kunjungan
+        dm: (() => { const a = num(r['Durasi Kunjungan']), e = num(r['Tgl. Selesai Kunjungan']) - num(r['Tgl. Kunjungan']); const x = a > 0 ? a : e > 0 && num(r['Tgl. Selesai Kunjungan']) > 0 ? e : (r['Durasi Kunjungan'] != null && r['Durasi Kunjungan'] !== '' ? 0 : null); return x == null ? null : Math.round(x * 1440 * 10) / 10; })()
       };
     });
     P.forEach((p) => { p.key = p.d + p.sid + p.dealer; p.w = week(p.d); });
@@ -689,7 +900,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
       v.sw = sum(wkSales, (b) => b.net);
       v.before = sum(wkSales.filter((b) => b.d < v.d), (b) => b.net);
       v.after = sum(wkSales.filter((b) => b.d > v.d), (b) => b.net);
-      v.ecd = v.sd > 0 ? 1 : 0; v.ecw = v.sw > 0 ? 1 : 0; v.fwd = v.sd + v.after > 0 ? 1 : 0;
+      const iv = v.act === 'Visit'; v.ecd = iv && v.sd > 0 ? 1 : 0; v.ecw = iv && v.sw > 0 ? 1 : 0; v.fwd = iv && v.sd + v.after > 0 ? 1 : 0;
       if (v.planned) { const n = (seenPlanned.get(v.key) || 0) + 1; seenPlanned.set(v.key, n); v.extra = n > 1 ? 1 : 0; } else v.extra = 0;
       v.utype = v.planned ? '' : planSDW.has(v.sid + '|' + v.dealer + '|' + v.w) ? 'Moved day (same week)' : planSD.has(v.sid + '|' + v.dealer) ? 'Planned in other week' : 'Not in plan';
     });
@@ -701,11 +912,12 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
       v.msub = earlier.some((x) => x.planned) ? 'Revisit after planned visit' : earlier.some((x) => !x.planned) ? 'Revisit after unplanned visit' : 'First visit of the week';
     });
     const vcKeys = new Set(V.map((v) => v.key));
+    const visKeys = new Set(V.filter((v) => v.act === 'Visit').map((v) => v.key)), callKeys = new Set(V.filter((v) => v.act === 'Call').map((v) => v.key));
     const allTrkKeys = new Set(T.map((t) => t.key));
     const allTrkWk = new Set(T.map((t) => t.wk));
     const unplWk = new Set(V.filter((v) => !v.planned).map((v) => v.wk));
     B.forEach((b) => {
-      b.q = allTrkKeys.has(b.key) ? 1 : 0; b.r = allTrkWk.has(b.wk) ? 1 : 0; b.tu = unplWk.has(b.wk) ? 1 : 0;
+      b.q = visKeys.has(b.key) ? 1 : 0; b.qc = !b.q && callKeys.has(b.key) ? 1 : 0; b.r = allTrkWk.has(b.wk) ? 1 : 0; b.tu = unplWk.has(b.wk) ? 1 : 0;
       const vs = (vByWk.get(b.wk) || []).filter((v) => v.d <= b.d);
       b.timing = b.r ? (vs.length ? 'On/after visit' : 'Before visit') : '';
       b.since = b.timing === 'On/after visit' ? b.d - Math.max(...vs.map((v) => v.d)) : null;
@@ -725,10 +937,10 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
         brand: br, planned: p.length, executed: ex, compliance: ratio(ex, p.length), visited_same_week: p.filter((x) => x.sameWeek).length,
         visit_call: v.length, visits: v.filter((x) => x.act === 'Visit').length, calls: v.filter((x) => x.act === 'Call').length,
         extra: sum(v, (x) => x.extra), unplanned: v.filter((x) => !x.planned).length,
-        ec_same_day: sum(v, (x) => x.ecd), ec_same_day_pct: ratio(sum(v, (x) => x.ecd), v.length),
-        ec_same_week: sum(v, (x) => x.ecw), ec_same_week_pct: ratio(sum(v, (x) => x.ecw), v.length),
-        ec_forward: sum(v, (x) => x.fwd), ec_forward_pct: ratio(sum(v, (x) => x.fwd), v.length),
-        sales_total: st, sales_same_day_ec: sd, sales_same_week_ec: sw, pct_sales_same_day_ec: ratio(sd, st), pct_sales_same_week_ec: ratio(sw, st)
+        ec_same_day: sum(v, (x) => x.ecd), ec_same_day_pct: ratio(sum(v, (x) => x.ecd), nV(v)), ...ecX(v),
+        ec_same_week: sum(v, (x) => x.ecw), ec_same_week_pct: ratio(sum(v, (x) => x.ecw), nV(v)),
+        ec_forward: sum(v, (x) => x.fwd), ec_forward_pct: ratio(sum(v, (x) => x.fwd), nV(v)),
+        sales_total: st, sales_same_day_ec: sd, sales_same_week_ec: sw, pct_sales_same_day_ec: ratio(sd, st), pct_sales_same_week_ec: ratio(sw, st), sales_call_tx: sum(s.filter((x) => x.qc), (x) => x.net)
       };
     };
     const kpi = ['All', ...BRANDS].map((br) => kpiRow(br, sub(V, (x) => x.brand, br), sub(P, (x) => x.brand, br), sub(S2, (x) => x.sbrand, br)));
@@ -742,7 +954,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
       const v = sub(V, (x) => x.brand, br).filter((x) => x.w === w), p = sub(P, (x) => x.brand, br).filter((x) => x.w === w), s = sub(S2, (x) => x.sbrand, br).filter((x) => x.w === w);
       const st = sum(s, (x) => x.net);
       weekly.push({ brand: br, week: w, compliance: ratio(p.filter((x) => x.exec).length, p.length), visit_call: v.length,
-        ec_same_day_pct: ratio(sum(v, (x) => x.ecd), v.length), ec_same_week_pct: ratio(sum(v, (x) => x.ecw), v.length),
+        ec_same_day_pct: ratio(sum(v, (x) => x.ecd), nV(v)), ...ecX(v), ec_same_week_pct: ratio(sum(v, (x) => x.ecw), nV(v)),
         sales_total: st, pct_sales_same_day_ec: ratio(sum(s.filter((x) => x.q), (x) => x.net), st) });
     }));
     const TYPES = [['Planned visit', (v) => v.planned], ['Moved day: visited as planned, again', (v) => v.msub === 'Revisit after planned visit'],
@@ -751,7 +963,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
     const unplanned = [];
     ['All', ...BRANDS].forEach((br) => TYPES.forEach(([lab, f], k) => {
       const x = sub(V, (y) => y.brand, br).filter(f);
-      unplanned.push({ brand: br, type: lab, order: k, visit_call: x.length, ec_same_day_pct: ratio(sum(x, (y) => y.ecd), x.length), ec_same_week_pct: ratio(sum(x, (y) => y.ecw), x.length) });
+      unplanned.push({ brand: br, type: lab, order: k, visit_call: x.length, visits: nV(x), ec_same_day_pct: ratio(sum(x, (y) => y.ecd), nV(x)), ec_same_week_pct: ratio(sum(x, (y) => y.ecw), nV(x)) });
     }));
     const BK = [['Before visit', (s) => s.timing === 'Before visit'], ['Visit day', (s) => s.since === 0], ['+1 day', (s) => s.since === 1], ['+2 days', (s) => s.since === 2], ['+3 days', (s) => s.since === 3], ['+4–6 days', (s) => s.since !== null && s.since >= 4]];
     const timing = [];
@@ -765,9 +977,9 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
       const p = P.filter((x) => x.sid === sid), v = V.filter((x) => x.sid === sid), s = S2.filter((x) => x.sid === sid);
       if (!p.length && !v.length) return;
       const st = sum(s, (x) => x.net);
-      salesmen.push({ sales_id: sid, salesman: nameOf(sid), brand: brandOf(sid), planned: p.length, executed: p.filter((x) => x.exec).length, extra: sum(v, (x) => x.extra), ec_forward_pct: ratio(sum(v, (x) => x.fwd), v.length), compliance: ratio(p.filter((x) => x.exec).length, p.length),
-        visit_call: v.length, unplanned: v.filter((x) => !x.planned).length, ec_same_day_pct: ratio(sum(v, (x) => x.ecd), v.length),
-        ec_same_week_pct: ratio(sum(v, (x) => x.ecw), v.length), sales_total: st, sales_same_day_ec: sum(s.filter((x) => x.q), (x) => x.net), pct_sales_same_day_ec: ratio(sum(s.filter((x) => x.q), (x) => x.net), st) });
+      salesmen.push({ sales_id: sid, salesman: nameOf(sid), brand: brandOf(sid), planned: p.length, executed: p.filter((x) => x.exec).length, extra: sum(v, (x) => x.extra), ec_forward_pct: ratio(sum(v, (x) => x.fwd), nV(v)), compliance: ratio(p.filter((x) => x.exec).length, p.length),
+        visit_call: v.length, unplanned: v.filter((x) => !x.planned).length, ec_same_day_pct: ratio(sum(v, (x) => x.ecd), nV(v)), ...ecX(v),
+        ec_same_week_pct: ratio(sum(v, (x) => x.ecw), nV(v)), sales_total: st, sales_same_day_ec: sum(s.filter((x) => x.q), (x) => x.net), sales_call_tx: sum(s.filter((x) => x.qc), (x) => x.net), pct_sales_same_day_ec: ratio(sum(s.filter((x) => x.q), (x) => x.net), st) });
     });
 
     // ---- salesmen covering several depos: extra rows (split: 1) with only that depo's dealers, used when a depo is picked
@@ -778,9 +990,9 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
         const sid = sm.sales_id, p = P.filter((x) => x.sid === sid && x.dp === dp), v = V.filter((x) => x.sid === sid && x.dp === dp), s = S2.filter((x) => x.sid === sid && x.dp === dp);
         if (!p.length && !v.length && !s.length) return;
         const st = sum(s, (x) => x.net);
-        smSplit.push({ ...sm, split: 1, depo: dp, planned: p.length, executed: p.filter((x) => x.exec).length, extra: sum(v, (x) => x.extra), ec_forward_pct: ratio(sum(v, (x) => x.fwd), v.length),
-          compliance: ratio(p.filter((x) => x.exec).length, p.length), visit_call: v.length, unplanned: v.filter((x) => !x.planned).length, ec_same_day_pct: ratio(sum(v, (x) => x.ecd), v.length),
-          ec_same_week_pct: ratio(sum(v, (x) => x.ecw), v.length), sales_total: st, sales_same_day_ec: sum(s.filter((x) => x.q), (x) => x.net), pct_sales_same_day_ec: ratio(sum(s.filter((x) => x.q), (x) => x.net), st),
+        smSplit.push({ ...sm, split: 1, depo: dp, planned: p.length, executed: p.filter((x) => x.exec).length, extra: sum(v, (x) => x.extra), ec_forward_pct: ratio(sum(v, (x) => x.fwd), nV(v)),
+          compliance: ratio(p.filter((x) => x.exec).length, p.length), visit_call: v.length, unplanned: v.filter((x) => !x.planned).length, ec_same_day_pct: ratio(sum(v, (x) => x.ecd), nV(v)), ...ecX(v),
+          ec_same_week_pct: ratio(sum(v, (x) => x.ecw), nV(v)), sales_total: st, sales_same_day_ec: sum(s.filter((x) => x.q), (x) => x.net), sales_call_tx: sum(s.filter((x) => x.qc), (x) => x.net), pct_sales_same_day_ec: ratio(sum(s.filter((x) => x.q), (x) => x.net), st),
           ...Object.fromEntries(Object.keys(sm).filter((k) => /^(visits|calls)$/.test(k)).map((k) => [k, k === 'visits' ? v.filter((x) => x.act === 'Visit').length : v.filter((x) => x.act === 'Call').length])) });
       });
     });
@@ -791,10 +1003,10 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
       weeks.forEach((w) => {
         const v = vS.filter((x) => x.w === w), p = pS.filter((x) => x.w === w), s = sS.filter((x) => x.w === w), st = sum(s, (x) => x.net);
         weekly.push({ brand: sm.brand, sales_id: sid, week: w, compliance: ratio(p.filter((x) => x.exec).length, p.length), visit_call: v.length,
-          ec_same_day_pct: ratio(sum(v, (x) => x.ecd), v.length), ec_same_week_pct: ratio(sum(v, (x) => x.ecw), v.length),
+          ec_same_day_pct: ratio(sum(v, (x) => x.ecd), nV(v)), ...ecX(v), ec_same_week_pct: ratio(sum(v, (x) => x.ecw), nV(v)),
           sales_total: st, pct_sales_same_day_ec: ratio(sum(s.filter((x) => x.q), (x) => x.net), st) });
       });
-      TYPES.forEach(([lab, f], k) => { const x = vS.filter(f); unplanned.push({ brand: sm.brand, sales_id: sid, type: lab, order: k, visit_call: x.length, ec_same_day_pct: ratio(sum(x, (y) => y.ecd), x.length), ec_same_week_pct: ratio(sum(x, (y) => y.ecw), x.length) }); });
+      TYPES.forEach(([lab, f], k) => { const x = vS.filter(f); unplanned.push({ brand: sm.brand, sales_id: sid, type: lab, order: k, visit_call: x.length, visits: nV(x), ec_same_day_pct: ratio(sum(x, (y) => y.ecd), nV(x)), ec_same_week_pct: ratio(sum(x, (y) => y.ecw), nV(x)) }); });
       const tot = sum(sS.filter((x) => x.r), (x) => x.net);
       BK.forEach(([lab, f], k) => { const v = sum(sS.filter(f), (x) => x.net); timing.push({ brand: sm.brand, sales_id: sid, billed: lab, order: k, sales: v, share: ratio(v, tot) }); });
     });
@@ -809,10 +1021,10 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
         weeks.forEach((w) => {
           const vw = v.filter((x) => x.w === w), pw = p.filter((x) => x.w === w), sw = s.filter((x) => x.w === w), st = sum(sw, (x) => x.net);
           weekly.push({ brand: br, depo: dp, week: w, compliance: ratio(pw.filter((x) => x.exec).length, pw.length), visit_call: vw.length,
-            ec_same_day_pct: ratio(sum(vw, (x) => x.ecd), vw.length), ec_same_week_pct: ratio(sum(vw, (x) => x.ecw), vw.length),
+            ec_same_day_pct: ratio(sum(vw, (x) => x.ecd), nV(vw)), ...ecX(vw), ec_same_week_pct: ratio(sum(vw, (x) => x.ecw), nV(vw)),
             sales_total: st, pct_sales_same_day_ec: ratio(sum(sw.filter((x) => x.q), (x) => x.net), st) });
         });
-        TYPES.forEach(([lab, f], k) => { const x = v.filter(f); unplanned.push({ brand: br, depo: dp, type: lab, order: k, visit_call: x.length, ec_same_day_pct: ratio(sum(x, (y) => y.ecd), x.length), ec_same_week_pct: ratio(sum(x, (y) => y.ecw), x.length) }); });
+        TYPES.forEach(([lab, f], k) => { const x = v.filter(f); unplanned.push({ brand: br, depo: dp, type: lab, order: k, visit_call: x.length, visits: nV(x), ec_same_day_pct: ratio(sum(x, (y) => y.ecd), nV(x)), ec_same_week_pct: ratio(sum(x, (y) => y.ecw), nV(x)) }); });
         const tot = sum(s.filter((x) => x.r), (x) => x.net);
         BK.forEach(([lab, f], k) => { const val = sum(s.filter(f), (x) => x.net); timing.push({ brand: br, depo: dp, billed: lab, order: k, sales: val, share: ratio(val, tot) }); });
       });
@@ -869,16 +1081,16 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
       const v = sub(Lv, (x) => x.brand, br), p = sub(Lp, (x) => x.brand, br), s = sub(Ls, (x) => x.sbrand, br);
       const ex = p.filter((x) => x.exec).length, st = sum(s, (x) => x.net), sd = sum(s.filter((x) => x.q), (x) => x.net);
       return { date: iso(L), brand: br, planned: p.length, executed: ex, missed: p.length - ex, compliance: ratio(ex, p.length), extra: sum(v, (x) => x.extra), visit_call: v.length,
-        unplanned: v.filter((x) => !x.planned).length, ec_same_day: sum(v, (x) => x.ecd), ec_same_day_pct: ratio(sum(v, (x) => x.ecd), v.length),
-        sales_total: st, sales_same_day_ec: sd, pct_sales_same_day_ec: ratio(sd, st), ...(dp ? { depo: dp } : {}) };
+        unplanned: v.filter((x) => !x.planned).length, ec_same_day: sum(v, (x) => x.ecd), ec_same_day_pct: ratio(sum(v, (x) => x.ecd), nV(v)), ...ecX(v),
+        sales_total: st, sales_same_day_ec: sd, pct_sales_same_day_ec: ratio(sd, st), sales_call_tx: sum(s.filter((x) => x.qc), (x) => x.net), ...(dp ? { depo: dp } : {}) };
     }));
     const daily_salesman = [...new Set([...Lv.map((v) => v.sid), ...Lp.map((p) => p.sid)])].sort().map((sid) => {
       const v = Lv.filter((x) => x.sid === sid), p = Lp.filter((x) => x.sid === sid), s = Ls.filter((x) => x.sid === sid);
       const ex = p.filter((x) => x.exec).length;
       return { date: iso(L), sales_id: sid, salesman: sid === '(no ID)' ? '(no Sales ID)' : nameOf(sid, (p[0] || {}).sname), brand: p.length ? p[0].brand : brandOf(sid), depo: depoOf(sid), depos: deposOf(sid),
         planned: p.length, executed: ex, missed: p.length - ex, compliance: ratio(ex, p.length), extra: sum(v, (x) => x.extra), visit_call: v.length, unplanned: v.filter((x) => !x.planned).length,
-        ec_same_day: sum(v, (x) => x.ecd), ec_same_day_pct: ratio(sum(v, (x) => x.ecd), v.length),
-        sales_same_day_ec: sum(s.filter((x) => x.q), (x) => x.net), sales_total: sum(s, (x) => x.net), pct_sales_same_day_ec: ratio(sum(s.filter((x) => x.q), (x) => x.net), sum(s, (x) => x.net)) };
+        ec_same_day: sum(v, (x) => x.ecd), ec_same_day_pct: ratio(sum(v, (x) => x.ecd), nV(v)), ...ecX(v),
+        sales_same_day_ec: sum(s.filter((x) => x.q), (x) => x.net), sales_call_tx: sum(s.filter((x) => x.qc), (x) => x.net), sales_total: sum(s, (x) => x.net), pct_sales_same_day_ec: ratio(sum(s.filter((x) => x.q), (x) => x.net), sum(s, (x) => x.net)) };
     });
 
     [...daily_salesman].forEach((r) => {
@@ -887,7 +1099,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
         const v = Lv.filter((x) => x.sid === r.sales_id && x.dp === dp), p = Lp.filter((x) => x.sid === r.sales_id && x.dp === dp), s = Ls.filter((x) => x.sid === r.sales_id && x.dp === dp);
         if (!p.length && !v.length && !s.length) return; const ex = p.filter((x) => x.exec).length;
         daily_salesman.push({ ...r, split: 1, depo: dp, planned: p.length, executed: ex, missed: p.length - ex, compliance: ratio(ex, p.length), extra: sum(v, (x) => x.extra), visit_call: v.length, unplanned: v.filter((x) => !x.planned).length,
-          ec_same_day: sum(v, (x) => x.ecd), ec_same_day_pct: ratio(sum(v, (x) => x.ecd), v.length), sales_same_day_ec: sum(s.filter((x) => x.q), (x) => x.net), sales_total: sum(s, (x) => x.net), pct_sales_same_day_ec: ratio(sum(s.filter((x) => x.q), (x) => x.net), sum(s, (x) => x.net)) });
+          ec_same_day: sum(v, (x) => x.ecd), ec_same_day_pct: ratio(sum(v, (x) => x.ecd), nV(v)), ...ecX(v), sales_same_day_ec: sum(s.filter((x) => x.q), (x) => x.net), sales_call_tx: sum(s.filter((x) => x.qc), (x) => x.net), sales_total: sum(s, (x) => x.net), pct_sales_same_day_ec: ratio(sum(s.filter((x) => x.q), (x) => x.net), sum(s, (x) => x.net)) });
       });
     });
 
@@ -913,14 +1125,14 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
       arr.slice(1).forEach((v, i) => extra_checkins.push({
         id: v.key + '#' + (i + 2), date: iso(v.d), sales_id: v.sid, salesman: v.name, brand: v.brand, depo: v.dp || depoOf(v.sid), dealer_code: v.dealer, dealer: v.dname,
         nth: i + 2, first_time: hhmm(arr[0].t), time: hhmm(v.t), gap_min: Math.round((v.t - arr[0].t) * 1440), first_activity: arr[0].act, activity: v.act,
-        hasil_visit: v.hasil, effective_same_day: v.ecd ? 'Yes' : 'No'
+        hasil_visit: v.hasil, effective_same_day: v.ecd ? 'Yes' : v.act === 'Call' && v.sd > 0 ? 'Call + billing' : 'No'
       }));
     });
     extra_checkins.sort((a, b) => b.date.localeCompare(a.date) || a.salesman.localeCompare(b.salesman) || a.time.localeCompare(b.time));
     const daily_visits = Lv.slice().sort((a, b) => a.t - b.t).map((v, k) => ({
       visit_id: 'V' + String(k + 1).padStart(4, '0'), date: iso(L), time: hhmm(v.t), sales_id: v.sid, salesman: v.name, brand: v.brand, depo: v.dp || depoOf(v.sid),
       dealer_code: v.dealer, dealer: v.dname, activity: v.act, plan_status: v.planned ? (v.extraT ? 'Extra check-in' : 'Planned') : (v.msub || v.utype), hasil_visit: v.hasil,
-      same_day_sales: v.sd, effective_same_day: v.ecd ? 'Yes' : 'No'
+      same_day_sales: v.sd, effective_same_day: v.ecd ? 'Yes' : v.act === 'Call' && v.sd > 0 ? 'Call + billing' : 'No'
     }));
     const seen = new Map();
     const daily_missed = Lp.filter((p) => !p.exec).map((p) => {
@@ -930,6 +1142,9 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
 
 
     // ---- row-level detail for the Excel download (only when asked)
+    // visit duration: total minutes of Visit/Call per day + salesman + dealer; durations above DUR_MAX minutes (forgot to check out) are left out of averages
+    const DUR_MAX = 240;
+    const vDurDay = new Map(); V.forEach((v) => { if (v.dm == null) return; const k = v.d + '|' + v.sid + '|' + v.dealer; vDurDay.set(k, Math.round(((vDurDay.get(k) || 0) + v.dm) * 10) / 10); });
     let detail = null;
     if (opts && opts.detail) {
       const unplKeys = new Set(V.filter((v) => !v.planned).map((v) => v.key)), plKeys = new Set(V.filter((v) => v.planned).map((v) => v.key));
@@ -938,7 +1153,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
       detail = {
         visits: T.slice().sort((a, b) => a.t - b.t).map((t) => {
           const isV = vset.has(t);
-          return { dp: t.dp, d: t.d, t: t.t, w: t.w, sid: t.sid, name: t.name, brand: t.brand, dealer: t.dealer, dname: t.dname, act: t.act, hasil: t.hasil, dur: t.dur, key: t.key, wk: t.wk,
+          return { dp: t.dp, d: t.d, t: t.t, w: t.w, sid: t.sid, name: t.name, brand: t.brand, dealer: t.dealer, dname: t.dname, act: t.act, hasil: t.hasil, dur: t.dur, dm: t.dm, key: t.key, wk: t.wk,
             plan: isV ? (t.planned ? 'Planned' : 'Unplanned') : 'N/A', sd: isV ? t.sd : 0, ecd: isV ? t.ecd : 0, sw: isV ? t.sw : 0, ecw: isV ? t.ecw : 0, ket: t.ket,
             extra: isV && t.extraT ? 1 : 0, utype: isV ? t.utype : '', before: isV ? t.before : 0, after: isV ? t.after : 0, fwd: isV ? t.fwd : 0, msub: isV ? t.msub : '' };
         }),
@@ -954,7 +1169,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
           const st = out ? 'Dikeluarkan' : hol ? 'Libur' : off ? 'Izin' : d > cutoff ? 'Belum lewat' : vcKeys.has(d + sid + dealer) ? 'Dikunjungi' : vcBySDW.has(sid + '|' + dealer + '|' + week(d)) ? 'Dikunjungi hari lain' : 'Tidak dikunjungi';
           const adj = out ? r._adj : off ? 'TAKEOUT - ' + off : r._adj || '', anote = out ? r._note : hol ? 'Libur nasional: ' + hol : off ? lv.reason : r._note || '';
           return { d, m: iso(ms).slice(0, 7), wk, sub: str(r['Submission ID']), ts: num(r['Timestamp']) || null, brand: str(r['Brand']), sid, name: str(r['Sales Name']), depo: recDepo(sid, dealer),
-            dealer, dname: str(r['Dealer']), dtype: str(r['Dealer Type']), src: str(r['Source']), freq: (r._adj === 'ADDITIONAL' || r._adj === 'REPLACEMENT' ? freqOf(sid, dealer) : '') || str(r['Visit Frequency']) || freqOf(sid, dealer), status: st, off, adj, anote, via: out ? '' : viaKey.get(d + sid + dealer) || '' };
+            dealer, dname: str(r['Dealer']), dtype: str(r['Dealer Type']), src: str(r['Source']), freq: (r._adj === 'ADDITIONAL' || r._adj === 'REPLACEMENT' ? freqOf(sid, dealer) : '') || str(r['Visit Frequency']) || freqOf(sid, dealer), status: st, off, adj, anote, via: out ? '' : viaKey.get(d + sid + dealer) || '', dur: out ? null : (vDurDay.has(d + '|' + sid + '|' + dealer) ? vDurDay.get(d + '|' + sid + '|' + dealer) : null) };
         }),
         bills: B.map((b) => ({ dp: b.dp, d: b.d, w: b.w, type: b.type, sid: b.sid, sname: b.sname, sbrand: b.sbrand, dealer: b.dealer, dname: b.dname, art: b.art, desc: b.desc, ig: b.ig,
           pbrand: b.pbrand, qty: b.qty, net: b.net, key: b.key, wk: b.wk, q: b.q, r: b.r, ud: unplKeys.has(b.key) ? 1 : 0, uw: b.tu, pd: plKeys.has(b.key) ? 1 : 0, pw: plWk.has(b.wk) ? 1 : 0,
@@ -1044,6 +1259,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
       return { rows, info: { holidays: meta.holidays.filter((h) => h.date >= iso(ms) && h.date <= iso(me)), month: mk, from: iso(ms), to: iso(me), plan_ref: iso(me), pjp_last: pjpLast ? iso(pjpLast) : null, plans: PM.length, weeks: weeks.map(({ a, z, days, ...w }) => w) } };
     }
     const PWs = monthKeys.map(planWatchFor);
+    meta.dur_max = DUR_MAX;
     meta.plan_hidden = (input.plan_hide || []).map((x) => ({ sales_id: str(x.sales_id || x), salesman: names.get(str(x.sales_id || x)) || str(x.name || ''), reason: str(x.reason || '') }));
     meta.plan_exempt = exList.map((x) => ({ ...x, salesman: names.get(x.sales_id) || x.sales_id }));
     const plan_watch = PWs.flatMap((x) => x.rows);
@@ -1056,12 +1272,14 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
     meta.depo_map = Object.fromEntries(depoMap); meta.depo_multi = Object.fromEntries([...depoSet].filter(([, s]) => s.size > 1).map(([k]) => [k, deposOf(k)]));
     meta.leave = { has_sheet: !!(input.adjust && input.adjust.length), days: leaveIn.length, after_cutoff: leaveAfter, plans_excluded: plansOnLeave };
     meta.plan_adjust = adjusted.info;
+    meta.plan_dupes = { count: planDupes.length, list: planDupes.map((x) => ({ ...x, date: iso(x.d), name: x.name || names.get(x.sales_id) || x.sales_id })) };
     // ---- visits vs dealer visit frequency (F1 = 1x a month, F2 = 2x, F4 = 4x, F8 = 8x, F12 = 12x), per salesman + dealer + month
     // plans = plan rows that count (not on leave days, not taken out); visits = days with a Visit or Call to that dealer;
     // due to date = frequency x share of the month's working days (Mon–Sat) up to the latest visit date, rounded
     const freq_check = [];
     {
-      const vDays = new Map(), cDays = new Map();
+      const vDays = new Map(), cDays = new Map(), vDur = new Map();
+      V.forEach((v) => { if (v.dm == null || v.dm > DUR_MAX) return; const k = v.sid + '|' + v.dealer + '|' + iso(monthStart(v.d)).slice(0, 7); const g = vDur.get(k) || { s: 0, n: 0 }; g.s += v.dm; g.n++; vDur.set(k, g); });
       V.forEach((v) => { const k = v.sid + '|' + v.dealer; if (!vDays.has(k)) vDays.set(k, new Set()); vDays.get(k).add(v.d); if (v.act === 'Call') { if (!cDays.has(k)) cDays.set(k, new Set()); cDays.get(k).add(v.d); } });
       const wdCount = (a, z) => { let n = 0; for (let d = a; d <= z; d++) if (wd(d) !== 6 && !isHol(d)) n++; return n; };
       monthKeys.forEach((ms) => {
@@ -1084,7 +1302,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
           const due = n ? Math.round(n * share) : 0;
           const status = !nf ? 'Tanpa frekuensi' : visits >= n ? 'Tercapai' : !el ? 'Belum mulai' : visits >= due ? 'Sesuai jadwal' : 'Kurang';
           freq_check.push({ month: mk, sales_id: x.sid, salesman: mode(x.names.filter(Boolean)) || names.get(x.sid) || x.sid, brand: mode(x.brands.filter(Boolean)) || '', depo: recDepo(x.sid, x.dealer),
-            dealer: x.dealer, dealer_name: mode(x.dnames.filter(Boolean)) || '', freq, freq_base: nf, freq_n: n, plans: x.plans, plans_due: x.due_plans, plans_off: x.off, plans_hol: x.hol, visits, calls, due_to_date: due,
+            dealer: x.dealer, dealer_name: mode(x.dnames.filter(Boolean)) || '', freq, freq_base: nf, freq_n: n, plans: x.plans, plans_due: x.due_plans, plans_off: x.off, plans_hol: x.hol, dur_sum: Math.round(((vDur.get(k + '|' + mk) || {}).s || 0) * 10) / 10, dur_n: (vDur.get(k + '|' + mk) || {}).n || 0, avg_dur: (vDur.get(k + '|' + mk) || {}).n ? Math.round(vDur.get(k + '|' + mk).s / vDur.get(k + '|' + mk).n * 10) / 10 : null, visits, calls, due_to_date: due,
             gap: n ? Math.max(0, due - visits) : 0, pct: n ? visits / n : nf ? 1 : null, plan_vs_freq: !nf ? '' : x.plans < n ? 'Plan kurang' : x.plans > n ? 'Plan lebih' : 'Plan sesuai', status });
         });
       });
@@ -1447,6 +1665,15 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
       sheets.push({ name: 'Leave & Sick', rows, cols: [12, 12, 28, 10, 10, 16, 40], autofilter: `A4:G${4 + result.leave.length}` });
     }
 
+    // ---------- Duplicate plan rows removed (same Sales ID + BP Code + PJP Date)
+    { const DL = (result.meta.plan_dupes && result.meta.plan_dupes.list) || [];
+      if (DL.length) {
+        const rows = [[T('Duplicate plan rows removed')], [S('Plan Visit rows with the same Sales ID, BP Code and PJP Date as an earlier row. Only the first row is counted; these extra rows are left out of every figure.')], [],
+          [H('PJP Date'), H('Sales ID'), H('Salesman'), H('BP Code'), H('Dealer')]];
+        DL.forEach((r) => rows.push([D(r.d), r.sales_id, r.name, r.dealer, r.dname]));
+        sheets.push({ name: 'Duplicate Plans', rows, cols: [12, 12, 28, 12, 36], autofilter: `A4:E${4 + DL.length}` });
+      } }
+
     // ---------- Plan Adjustments (sheet Adjustment Data Sales: REPLACEMENT / ADDITIONAL)
     { const L = (result.meta.plan_adjust && result.meta.plan_adjust.list) || [];
       if (L.length) {
@@ -1464,17 +1691,17 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
     if (result.freq_check && result.freq_check.length) {
       const FC = result.freq_check.slice().sort((x, y) => x.month.localeCompare(y.month) || x.salesman.localeCompare(y.salesman) || x.dealer_name.localeCompare(y.dealer_name));
       const sh = m.freq_share || {};
-      const rows = [[T('Visits vs dealer visit frequency')], [S('F1 = 1 visit a month, F2 = 2, F4 = 4, F8 = 8, F12 = 12. Visits = days with a Visit or Call to the dealer. Target = frequency minus plans that fell on leave/sick days. Due to date = target × working days (Mon–Sat) passed / working days in the month, rounded' + Object.entries(sh).map(([k, v]) => ' · ' + k + ': ' + v.elapsed + '/' + v.work_days).join('') + '. Plans exclude leave/sick days and taken-out plans.')], [],
-        [H('Month'), H('Sales ID'), H('Salesman'), H('Brand'), H('Depo'), H('BP Code'), H('Dealer'), H('Frequency'), H('Plans on leave/sick days'), H('Target visits (frequency − leave plans)'), H('Plans'), H('Plan vs frequency'), H('Visits (Visit+Call days)'), H('…of which Call'), H('Due to date'), H('Short by'), H('Achievement'), H('Status')]];
-      FC.forEach((r) => rows.push([r.month, r.sales_id, r.salesman, r.brand, r.depo, r.dealer, r.dealer_name, r.freq, N(r.plans_off || 0), N(r.freq_n), N(r.plans), r.plan_vs_freq, N(r.visits), N(r.calls), N(r.due_to_date), N(r.gap), r.pct == null ? '' : P(r.pct), r.status]));
-      sheets.push({ name: 'Visit vs Frequency', rows, cols: [9, 12, 28, 10, 20, 11, 30, 10, 12, 12, 8, 14, 12, 10, 11, 9, 12, 14], freeze: 'D5', autofilter: `A4:R${4 + FC.length}` });
+      const rows = [[T('Visits vs dealer visit frequency')], [S('F1 = 1 visit a month, F2 = 2, F4 = 4, F8 = 8, F12 = 12. Visits = days with a Visit or Call to the dealer. Avg visit duration leaves out visits longer than 4 hours (likely no check-out). Target = frequency minus plans that fell on leave/sick days. Due to date = target × working days (Mon–Sat) passed / working days in the month, rounded' + Object.entries(sh).map(([k, v]) => ' · ' + k + ': ' + v.elapsed + '/' + v.work_days).join('') + '. Plans exclude leave/sick days and taken-out plans.')], [],
+        [H('Month'), H('Sales ID'), H('Salesman'), H('Brand'), H('Depo'), H('BP Code'), H('Dealer'), H('Frequency'), H('Plans on leave/sick days'), H('Target visits (frequency − leave plans)'), H('Plans'), H('Plan vs frequency'), H('Visits (Visit+Call days)'), H('…of which Call'), H('Avg visit duration (min)'), H('Due to date'), H('Short by'), H('Achievement'), H('Status')]];
+      FC.forEach((r) => rows.push([r.month, r.sales_id, r.salesman, r.brand, r.depo, r.dealer, r.dealer_name, r.freq, N(r.plans_off || 0), N(r.freq_n), N(r.plans), r.plan_vs_freq, N(r.visits), N(r.calls), r.avg_dur == null ? '' : N(r.avg_dur), N(r.due_to_date), N(r.gap), r.pct == null ? '' : P(r.pct), r.status]));
+      sheets.push({ name: 'Visit vs Frequency', rows, cols: [9, 12, 28, 10, 20, 11, 30, 10, 12, 12, 8, 14, 12, 10, 12, 11, 9, 12, 14], freeze: 'D5', autofilter: `A4:S${4 + FC.length}` });
     }
     // ---------- Plan Detail: every submitted Plan Visit row, all months (after REPLACEMENT / ADDITIONAL)
     if (detail.plan_all && detail.plan_all.length) {
       const PA = detail.plan_all.slice().sort((x, y) => x.d - y.d || x.name.localeCompare(y.name) || x.dname.localeCompare(y.dname));
-      sheets.push({ name: 'Plan Detail', freeze: 'A2', autofilter: `A1:T${PA.length + 1}`, cols: [12, 9, 7, 10, 12, 28, 22, 11, 32, 12, 14, 10, 30, 17, 18, 12, 10, 12, 18, 40],
-        rows: [['PJP Date', 'Month', 'Week', 'Brand', 'Sales ID', 'Sales Name', 'Depo', 'BP Code', 'Dealer', 'Dealer Type', 'Source', 'Visit Frequency', 'Submission ID', 'Submitted at', 'Status', 'Executed via', 'Leave/Sick', 'Counted in plan?', 'Adjustment', 'Adjustment note'].map(H),
-          ...PA.map((p) => [D(p.d), p.m, 'W' + p.wk, p.brand, p.sid, p.name, p.depo, p.dealer, p.dname, p.dtype, p.src, p.freq, p.sub, p.ts ? { v: p.ts, s: 'dtm' } : '', p.status, p.via, p.off, p.off || p.status === 'Dikeluarkan' ? 'No' : 'Yes', p.adj || '', p.anote || ''])] });
+      sheets.push({ name: 'Plan Detail', freeze: 'A2', autofilter: `A1:U${PA.length + 1}`, cols: [12, 9, 7, 10, 12, 28, 22, 11, 32, 12, 14, 10, 30, 17, 18, 12, 12, 10, 12, 18, 40],
+        rows: [['PJP Date', 'Month', 'Week', 'Brand', 'Sales ID', 'Sales Name', 'Depo', 'BP Code', 'Dealer', 'Dealer Type', 'Source', 'Visit Frequency', 'Submission ID', 'Submitted at', 'Status', 'Executed via', 'Visit duration (min)', 'Leave/Sick', 'Counted in plan?', 'Adjustment', 'Adjustment note'].map(H),
+          ...PA.map((p) => [D(p.d), p.m, 'W' + p.wk, p.brand, p.sid, p.name, p.depo, p.dealer, p.dname, p.dtype, p.src, p.freq, p.sub, p.ts ? { v: p.ts, s: 'dtm' } : '', p.status, p.via, p.dur == null ? '' : N(p.dur), p.off, p.off || p.status === 'Dikeluarkan' ? 'No' : 'Yes', p.adj || '', p.anote || ''])] });
     }
     const timing = (v) => (!v.ecw ? '' : v.sd > 0 ? 'Billed on visit day' : v.after > 0 && v.before > 0 ? 'Before and after' : v.after > 0 ? 'After visit only' : 'Before visit only');
     sheets.push({ name: 'Visit Detail', freeze: 'A2', autofilter: `A1:Z${VV.length + 1}`, cols: [12, 7, 12, 26, 10, 11, 30, 9, 18, 8, 24, 22, 12, 16, 9, 16, 9, 40, 9, 24, 16, 16, 18, 9, 9, 30],
@@ -1560,16 +1787,18 @@ window.dash = (function () {
   // EC target: 50% of Visit + Call bring billing the same day
   const EC_TARGET = 0.5;
   const ecTarget = (r) => {
-    if (!r || !r.visit_call) return { ok: null, text: 'Target ' + pct(EC_TARGET).replace('.0%', '%') + ' · belum ada Visit/Call' };
-    const ec = r.ec_same_day != null ? r.ec_same_day : Math.round(r.ec_same_day_pct * r.visit_call);
-    const need = Math.max(0, Math.ceil(EC_TARGET * r.visit_call - 1e-9) - ec);
+    const nv = r ? (r.ec_visits != null ? r.ec_visits : r.visits != null ? r.visits : r.visit_call) : 0;
+    if (!r || !nv) return { ok: null, text: 'Target ' + pct(EC_TARGET).replace('.0%', '%') + ' · belum ada Visit' };
+    const ec = r.ec_same_day != null ? r.ec_same_day : Math.round(r.ec_same_day_pct * nv);
+    const need = Math.max(0, Math.ceil(EC_TARGET * nv - 1e-9) - ec);
     return need === 0 ? { ok: true, text: 'Target 50% tercapai' } : { ok: false, text: 'Target 50% · kurang ' + int(need) + ' EC' };
   };
   const tgtClass = (v) => (v >= EC_TARGET ? 'good' : 'bad');
   // leave / sick days: '–' when none, otherwise e.g. '2 (1 cuti, 1 sakit)'
   const lvTxt = (r, dates = true) => { const n = r.off_days || 0; if (!n) return '–'; if (dates && r.leave_dates) return int(n) + ' · ' + r.leave_dates; const p = []; [['cuti_days', 'cuti'], ['sakit_days', 'sakit'], ['training_days', 'training'], ['lainnya_days', 'lainnya']].forEach(([k, l]) => { if (r[k]) p.push(int(r[k]) + ' ' + l); }); return int(n) + ' (' + p.join(', ') + ')'; };
+  const fmtDur = (m) => (m == null ? '–' : m < 60 ? Math.round(m) + ' mnt' : Math.floor(m / 60) + ' j ' + String(Math.round(m % 60)).padStart(2, '0') + ' mnt');
   const lvCats = (r) => int(r.cuti_days || 0) + ' cuti · ' + int(r.sakit_days || 0) + ' sakit · ' + int(r.training_days || 0) + ' training · ' + int(r.lainnya_days || 0) + ' lainnya';
-  window.ecFmt = { smDepo, lvCats, pct, int, rpB, rpM, enc, brandNow, setBrand, smId, smName, pickRows, label, depoNow, inDepo, aggRow, EC_TARGET, ecTarget, tgtClass, lvTxt };
+  window.ecFmt = { fmtDur, smDepo, lvCats, pct, int, rpB, rpM, enc, brandNow, setBrand, smId, smName, pickRows, label, depoNow, inDepo, aggRow, EC_TARGET, ecTarget, tgtClass, lvTxt };
 
   // salesman picker
   const smSel = document.getElementById('sm-filter');
@@ -1588,36 +1817,35 @@ window.dash = (function () {
 
   // KPI tiles (markup built once, filled in onData)
   const TILES = [
-    ['planned', 'Total plan', null, 'Kunjungan dealer di PJP, tanpa hari cuti/sakit/training/lainnya'],
-    ['executed', 'Plan terlaksana', null, 'Plan yang ada Visit/Call di hari plan'],
-    ['compliance', 'Kepatuhan plan', null, 'Plan terlaksana di hari plan'],
-    ['missed', 'Plan terlewat', null, 'Dealer di plan yang tidak dikunjungi di hari plan'],
-    ['extra', 'Check-in tambahan', null, 'Check-in ke-2 dst. pada plan yang terlaksana'],
-    ['unplanned', 'Di luar plan', null, 'Visit/Call yang tidak di-plan untuk hari itu'],
-    ['visit_call', 'Visit + Call', null, 'Terlaksana + Tambahan + Di luar plan'],
-    ['off_days', 'Cuti / sakit / training / lainnya (hari)', null, ''],
-    ['ec_same_day', 'Jumlah EC hari sama', null, 'Visit/Call dengan billing di hari yang sama'],
-    ['ec_same_day_pct', 'EC hari sama', null, 'Visit/Call dengan billing di hari yang sama'],
-    ['sales_same_day_ec', 'Sales dari EC hari sama', null, ''],
-    ['pct_sales_same_day_ec', '% sales dari EC hari sama', null, 'Sales EC hari sama ÷ total sales']
+    ['g', 'Plan & kunjungan'],
+    ['planned', 'Total plan', ['Plan PJP, tanpa hari cuti/izin']],
+    ['executed', 'Plan terlaksana', ['Ada Visit/Call di hari plan']],
+    ['compliance', 'Kepatuhan plan', ['Terlaksana ÷ total plan']],
+    ['missed', 'Plan terlewat', ['Tidak dikunjungi di hari plan']],
+    ['extra', 'Check-in tambahan', ['Check-in ke-2 dst. di plan terlaksana']],
+    ['unplanned', 'Di luar plan', ['Visit/Call tanpa plan hari itu']],
+    ['visit_call', 'Visit + Call', [['visits'], ' visit · ', ['calls'], ' call']],
+    ['off_days', 'Hari cuti / izin', null],
+    ['g', 'Effective call · hanya Visit (check-in tambahan dihitung jika ada billing)'],
+    ['ec_same_day_pct', 'EC hari sama', [['ec_same_day'], ' dari ', ['ec_visits'], ' visit ada billing']],
+    ['ec_plan_pct', 'EC sesuai plan', [['ec_plan'], ' dari ', ['plan_visits'], ' visit sesuai plan']],
+    ['ec_off_pct', 'EC di luar plan', [['ec_off'], ' dari ', ['off_visits'], ' visit di luar plan']],
+    ['sales_same_day_ec', 'Sales dari EC', ['dari total sales Rp ', ['sales_total']]],
+    ['pct_sales_same_day_ec', '% sales dari EC', ['Sales EC ÷ total sales']],
+    ['g', 'Call dengan transaksi · tidak dihitung EC'],
+    ['call_tx', 'Call dengan transaksi', ['dari ', ['calls'], ' call ada billing hari itu']],
+    ['sales_call_tx', 'Sales dari call', ['Billing di hari call ke dealer itu']]
   ];
   const tiles = document.getElementById('kpis');
-  TILES.forEach(([f, lab, sepF, hint]) => {
+  TILES.forEach(([f, lab, parts]) => {
+    if (f === 'g') { const g = document.createElement('div'); g.className = 'tgroup'; g.textContent = lab; tiles.append(g); return; }
     const d = document.createElement('div'); d.className = 'tile'; d.id = 'tile-' + f;
     const l = document.createElement('div'); l.className = 'lab'; l.textContent = lab;
     const v = document.createElement('div'); v.className = 'val dash-skeleton'; v.textContent = '—';
     v.dataset.source = 'kpi'; v.dataset.field = f; v.dataset.where = 'brand=All';
     const c = document.createElement('div'); c.className = 'cmp';
-    if (sepF) {
-      c.append('1–20 Sep: ');
-      const s = document.createElement('span'); s.textContent = '—'; s.dataset.source = 'kpi'; s.dataset.field = sepF; s.dataset.where = 'brand=All';
-      c.append(s);
-    } else if (f === 'sales_same_day_ec') {
-      c.append('dari total sales Rp ');
-      const s = document.createElement('span'); s.textContent = '—'; s.dataset.source = 'kpi'; s.dataset.field = 'sales_total'; s.dataset.where = 'brand=All';
-      c.append(s);
-    } else if (f === 'off_days') { c.id = 'lv-mtd'; c.textContent = 'Hari salesman cuti atau sakit'; }
-    else c.textContent = hint;
+    if (f === 'off_days') { c.id = 'lv-mtd'; c.textContent = 'Hari salesman cuti atau sakit'; }
+    else (parts || []).forEach((p) => { if (typeof p === 'string') c.append(p); else { const s = document.createElement('span'); s.textContent = '—'; s.dataset.source = 'kpi'; s.dataset.field = p[0]; s.dataset.where = 'brand=All'; c.append(s); } });
     d.append(l, v, c);
     if (f === 'ec_same_day_pct') { const t = document.createElement('div'); t.className = 'tgt'; t.id = 'tgt-mtd'; d.append(t); }
     tiles.append(d);
@@ -1646,10 +1874,11 @@ window.dash = (function () {
       if (!row) { el.textContent = '—'; return; }
       const f = el.dataset.field;
       let v = row[f];
-      if (v === undefined && (f === 'ec_same_day' || f === 'ec_same_week')) v = Math.round(row[f + '_pct'] * row.visit_call);
+      if (v === undefined && (f === 'ec_same_day' || f === 'ec_same_week')) v = Math.round(row[f + '_pct'] * (row.ec_visits != null ? row.ec_visits : row.visits != null ? row.visits : row.visit_call));
       if (f === 'missed') v = row.planned - row.executed;
       if (f === 'off_days' && v === undefined) { el.textContent = '–'; return; }
-      el.textContent = ['visit_call', 'planned', 'extra', 'executed', 'ec_same_day', 'ec_same_week', 'missed', 'unplanned', 'off_days'].includes(f) ? int(v) : f === 'sales_same_day_ec' ? 'Rp ' + rpM(v) : f === 'sales_total' ? rpM(v) : pct(v);
+      if (v === undefined || v === null) { el.textContent = '–'; return; }
+      el.textContent = ['visit_call', 'planned', 'extra', 'executed', 'ec_same_day', 'ec_same_week', 'missed', 'unplanned', 'off_days', 'visits', 'ec_visits', 'calls', 'plan_visits', 'off_visits', 'ec_plan', 'ec_off', 'call_tx'].includes(f) ? int(v) : f === 'sales_same_day_ec' || f === 'sales_call_tx' ? 'Rp ' + rpM(v) : f === 'sales_total' ? rpM(v) : pct(v);
     });
     { const lv = document.getElementById('lv-mtd'); lv.textContent = row && row.off_days !== undefined ? window.ecFmt.lvCats(row) : 'Tambahkan sheet Adjustment Data Sales'; }
     const tg = ecTarget(row), tEl = document.getElementById('tgt-mtd'), vEl = document.querySelector('#tile-ec_same_day_pct .val');
@@ -1669,8 +1898,8 @@ window.dash = (function () {
     const b = brandNow();
     k.data.filter((r) => !r.sales_id && (r.depo || '') === window.ecFmt.depoNow()).forEach((r) => {
       const tr = document.createElement('tr'); tr.dataset.key = r.brand; tr.className = 'click' + (r.brand === b ? ' sel' : '');
-      [r.brand === 'All' ? 'Semua' : r.brand, int(r.planned), pct(r.compliance), int(r.executed), int(r.extra), int(r.unplanned), int(r.visit_call), window.ecFmt.lvTxt(r, false), pct(r.ec_same_day_pct), pct(r.ec_same_week_pct), pct(r.ec_forward_pct), pct(r.pct_sales_same_day_ec), rpB(r.sales_total)]
-        .forEach((t, i) => { const td = document.createElement('td'); td.textContent = t; if (i === 8) td.className = window.ecFmt.tgtClass(r.ec_same_day_pct); tr.appendChild(td); });
+      [r.brand === 'All' ? 'Semua' : r.brand, int(r.planned), pct(r.compliance), int(r.executed), int(r.extra), int(r.unplanned), int(r.visits), int(r.calls), window.ecFmt.lvTxt(r, false), pct(r.ec_same_day_pct), pct(r.ec_plan_pct), pct(r.ec_off_pct), int(r.call_tx), pct(r.ec_same_week_pct), pct(r.ec_forward_pct), pct(r.pct_sales_same_day_ec), rpB(r.sales_total)]
+        .forEach((t, i) => { const td = document.createElement('td'); td.textContent = t; if (i === 9) td.className = window.ecFmt.tgtClass(r.ec_same_day_pct); if (i === 2 && r.planned) td.className = window.ecCompCls(r.compliance); tr.appendChild(td); });
       tb.appendChild(tr);
     });
   });
@@ -1747,11 +1976,11 @@ window.dash = (function () {
       // planned first, then all unplanned together, then the unplanned breakdown
       const r = window.ecFmt.pickRows(rows, b).sort((a, c) => a.order - c.order);
       const pl = r.filter((x) => x.type === 'Planned visit'), up = r.filter((x) => x.type !== 'Planned visit');
-      const n = up.reduce((t, x) => t + x.visit_call, 0), ec = up.reduce((t, x) => t + x.ec_same_day_pct * x.visit_call, 0);
-      return [...pl, { type: 'Unplanned (all)', visit_call: n, ec_same_day_pct: n ? ec / n : 0 }, ...up];
+      const nv = (x) => (x.visits != null ? x.visits : x.visit_call), n = up.reduce((t, x) => t + nv(x), 0), ec = up.reduce((t, x) => t + x.ec_same_day_pct * nv(x), 0);
+      return [...pl, { type: 'Unplanned (all)', visits: n, visit_call: n, ec_same_day_pct: n ? ec / n : 0 }, ...up];
     },
     (r) => r.type === 'Planned visit' ? 'Sesuai plan (total)' : r.type === 'Unplanned (all)' ? 'Di luar plan (total)' : '   ↳ Di luar plan · ' + window.ecT(r.type),
-    (r) => r.ec_same_day_pct, (r) => pct(r.ec_same_day_pct), (r) => '  · ' + int(r.visit_call),
+    (r) => r.ec_same_day_pct, (r) => pct(r.ec_same_day_pct), (r) => '  · ' + int(r.visits != null ? r.visits : r.visit_call) + ' visit',
     (r) => r.type === 'Planned visit' ? 'var(--cds-chart-muted)' : r.type === 'Unplanned (all)' ? dash.colors[1] : dash.colors[0]);
   hbars('timing-chart', 'timing', (rows, b) => window.ecFmt.pickRows(rows, b).sort((a, c) => a.order - c.order),
     (r) => window.ecT(r.billed), (r) => r.sales, (r) => 'Rp ' + d3.format(',.0f')(r.sales), (r) => '  · ' + pct(r.share),
@@ -1776,8 +2005,8 @@ window.dash = (function () {
       .sort((a, c) => { const x = a[sortK], y = c[sortK]; const o = typeof x === 'string' ? String(x).localeCompare(String(y)) : x - y; return asc ? o : -o; });
     rows.forEach((r) => {
       const tr = document.createElement('tr'); tr.dataset.key = r.sales_id;
-      const cells = [[r.salesman, 'l'], [r.brand, 'l'], [r.depo || '–', 'l'], [int(r.planned)], [pct(r.compliance), r.planned > 0 && r.compliance < 0.5 ? 'bad' : ''], [int(r.executed)], [int(r.extra)], [int(r.unplanned)], [int(r.visit_call)], [window.ecFmt.lvTxt(r), r.off_days ? 'warn' : ''], [pct(r.ec_same_day_pct), r.visit_call ? window.ecFmt.tgtClass(r.ec_same_day_pct) : ''], [pct(r.ec_same_week_pct)], [rpM(r.sales_total)], [pct(r.pct_sales_same_day_ec)]];
-      cells.forEach(([t, c]) => { const td = document.createElement('td'); td.textContent = t; if (c) td.className = c; tr.appendChild(td); });
+      const cells = [[r.salesman, 'l'], [r.brand, 'l'], [r.depo || '–', 'l'], [int(r.planned)], [pct(r.compliance), r.planned > 0 ? window.ecCompCls(r.compliance) : ''], [int(r.executed)], [int(r.extra)], [int(r.unplanned)], [int(r.visits)], [int(r.calls)], [window.ecFmt.lvTxt(r), r.off_days ? 'warn' : ''], [pct(r.ec_same_day_pct), r.visits ? window.ecFmt.tgtClass(r.ec_same_day_pct) : ''], [r.plan_visits ? pct(r.ec_plan_pct) : '–', '', r.plan_visits ? int(r.ec_plan) + ' dari ' + int(r.plan_visits) + ' visit sesuai plan' : ''], [r.off_visits ? pct(r.ec_off_pct) : '–', '', r.off_visits ? int(r.ec_off) + ' dari ' + int(r.off_visits) + ' visit di luar plan' : ''], [int(r.call_tx)], [pct(r.ec_same_week_pct)], [rpM(r.sales_total)], [pct(r.pct_sales_same_day_ec)]];
+      cells.forEach(([t, c, tt]) => { const td = document.createElement('td'); td.textContent = t; if (c) td.className = c; if (tt) td.title = tt; tr.appendChild(td); }); if (r.sales_id) tr.dataset.sid = r.sales_id;
       tb.appendChild(tr);
     });
   }
@@ -1877,42 +2106,40 @@ window.dash = (function () {
 
   // tiles
   const TILES = [
-    ['planned', 'Total plan', 'int', null],
-    ['executed', 'Plan terlaksana', 'int', null],
-    ['compliance', 'Kepatuhan plan', 'pct', 'compliance'],
-    ['missed', 'Plan terlewat', 'int', null],
-    ['extra', 'Check-in tambahan', 'int', null],
-    ['unplanned', 'Di luar plan', 'int', null],
-    ['visit_call', 'Visit + Call', 'int', null],
-    ['off_days', 'Cuti / sakit / training / lainnya (hari)', 'int', null],
-    ['ec_same_day', 'Jumlah EC hari sama', 'int', null],
-    ['ec_same_day_pct', 'EC hari sama', 'pct', 'ec_same_day_pct'],
-    ['sales_same_day_ec', 'Sales dari EC hari sama', 'rp', null],
-    ['pct_sales_same_day_ec', '% sales dari EC hari sama', 'pct', 'pct_sales_same_day_ec']
+    ['g', 'Plan & kunjungan'],
+    ['planned', 'Total plan', 'int', ['Plan PJP, tanpa hari cuti/izin']],
+    ['executed', 'Plan terlaksana', 'int', ['Ada Visit/Call di hari plan']],
+    ['compliance', 'Kepatuhan plan', 'pct', ['Bulan berjalan: ', ['k', 'compliance']]],
+    ['missed', 'Plan terlewat', 'int', ['Tidak dikunjungi di hari plan']],
+    ['extra', 'Check-in tambahan', 'int', ['Check-in ke-2 dst. di plan terlaksana']],
+    ['unplanned', 'Di luar plan', 'int', ['Visit/Call tanpa plan hari itu']],
+    ['visit_call', 'Visit + Call', 'int', [['visits', 'int'], ' visit · ', ['calls', 'int'], ' call']],
+    ['off_days', 'Hari cuti / izin', 'int', null],
+    ['g', 'Effective call · hanya Visit (check-in tambahan dihitung jika ada billing)'],
+    ['ec_same_day_pct', 'EC hari sama', 'pct', [['ec_same_day', 'int'], ' dari ', ['ec_visits', 'int'], ' visit · bulan: ', ['k', 'ec_same_day_pct']]],
+    ['ec_plan_pct', 'EC sesuai plan', 'pct', [['ec_plan', 'int'], ' dari ', ['plan_visits', 'int'], ' visit · bulan: ', ['k', 'ec_plan_pct']]],
+    ['ec_off_pct', 'EC di luar plan', 'pct', [['ec_off', 'int'], ' dari ', ['off_visits', 'int'], ' visit · bulan: ', ['k', 'ec_off_pct']]],
+    ['sales_same_day_ec', 'Sales dari EC', 'rp', ['dari total sales ', ['sales_total', 'rp']]],
+    ['pct_sales_same_day_ec', '% sales dari EC', 'pct', ['Bulan berjalan: ', ['k', 'pct_sales_same_day_ec']]],
+    ['g', 'Call dengan transaksi · tidak dihitung EC'],
+    ['call_tx', 'Call dengan transaksi', 'int', ['dari ', ['calls', 'int'], ' call ada billing hari itu']],
+    ['sales_call_tx', 'Sales dari call', 'rp', ['Billing di hari call ke dealer itu']]
   ];
   const tilesEl = document.getElementById('day-tiles');
-  TILES.forEach(([f, lab, kind, cmp]) => {
+  TILES.forEach(([f, lab, kind, parts]) => {
+    if (f === 'g') { const g = document.createElement('div'); g.className = 'tgroup'; g.textContent = lab; tilesEl.append(g); return; }
     const d = document.createElement('div'); d.className = 'tile'; d.id = 'dtile-' + f;
     const l = document.createElement('div'); l.className = 'lab'; l.textContent = lab;
     const v = document.createElement('div'); v.className = 'val dash-skeleton dmark'; v.textContent = '—'; v.dataset.source = 'daily_brand'; v.dataset.field = f; v.dataset.kind = kind;
     const c = document.createElement('div'); c.className = 'cmp';
-    if (f === 'sales_same_day_ec') {
-      const a = document.createElement('span'); a.className = 'dmark'; a.dataset.source = 'daily_brand'; a.dataset.field = 'sales_total'; a.dataset.kind = 'rp'; a.textContent = '—';
-      c.append('dari total sales ', a);
-    } else if (f === 'pct_sales_same_day_ec') {
-      c.append('Sales EC hari sama ÷ total sales · bulan berjalan: ');
-      const m = document.createElement('span'); m.className = 'kmark'; m.dataset.source = 'kpi'; m.dataset.field = cmp; m.textContent = '—'; c.append(m);
-    } else if (cmp) {
-      c.append('Bulan berjalan: ');
-      const m = document.createElement('span'); m.className = 'kmark'; m.dataset.source = 'kpi'; m.dataset.field = cmp; m.textContent = '—'; c.append(m);
-    } else if (f === 'off_days') { c.id = 'lv-day'; c.textContent = 'Hari salesman cuti atau sakit'; }
-    else if (f === 'planned') c.textContent = 'Kunjungan dealer di PJP, tanpa hari cuti/sakit/training/lainnya';
-    else if (f === 'executed') c.textContent = 'Plan yang ada Visit/Call di hari plan';
-    else if (f === 'ec_same_day') c.textContent = 'Visit/Call dengan billing di hari kunjungan';
-    else if (f === 'missed') c.textContent = 'Dealer di plan yang tidak dikunjungi di hari plan';
-    else if (f === 'extra') c.textContent = 'Check-in ke-2 dst. pada plan yang terlaksana';
-    else if (f === 'unplanned') c.textContent = 'Visit/Call yang tidak di-plan untuk hari kunjungan';
-    else c.textContent = 'Terlaksana + Tambahan + Di luar plan';
+    if (f === 'off_days') { c.id = 'lv-day'; c.textContent = 'Hari salesman cuti atau sakit'; }
+    else (parts || []).forEach((p) => {
+      if (typeof p === 'string') { c.append(p); return; }
+      const s = document.createElement('span'); s.textContent = '—';
+      if (p[0] === 'k') { s.className = 'kmark'; s.dataset.source = 'kpi'; s.dataset.field = p[1]; }
+      else { s.className = 'dmark'; s.dataset.source = 'daily_brand'; s.dataset.field = p[0]; s.dataset.kind = p[1]; }
+      c.append(s);
+    });
     d.append(l, v, c);
     if (f === 'ec_same_day_pct') { const t = document.createElement('div'); t.className = 'tgt'; t.id = 'tgt-day'; d.append(t); }
     tilesEl.append(d);
@@ -1950,7 +2177,7 @@ window.dash = (function () {
       el.textContent = krow ? pct(krow[el.dataset.field]) : '—';
     });
     if (row && krow) {
-      [['compliance', 'compliance'], ['pct_sales_same_day_ec', 'pct_sales_same_day_ec']].forEach(([f, c]) => {
+      [['pct_sales_same_day_ec', 'pct_sales_same_day_ec']].forEach(([f, c]) => {
         const el = document.querySelector('#dtile-' + f + ' .val');
         el.style.color = row[f] < krow[c] ? 'var(--color-bad)' : 'var(--color-ok)';
       });
@@ -1984,9 +2211,9 @@ window.dash = (function () {
       .forEach((r) => {
         const tr = document.createElement('tr'); tr.dataset.key = enc(r.date) + ',' + enc(r.sales_id); tr.dataset.sid = r.sales_id; tr.dataset.name = r.salesman;
         tr.className = 'click' + (sm && sm.startsWith(r.sales_id + '|') ? ' sel' : '');
-        const cells = [[r.salesman, 'l'], [r.brand, 'l'], [r.depo || '–', 'l'], [int(r.planned)], [int(r.missed), r.missed > 0 ? 'bad' : ''], [r.planned ? pct(r.compliance) : '–', r.planned && r.compliance < 0.5 ? 'bad' : ''],
-          [int(r.executed)], [int(r.extra)], [int(r.unplanned)], [int(r.visit_call)], [window.ecFmt.lvTxt(r), r.off_days ? 'warn' : ''], [int(r.ec_same_day), r.visit_call > 0 && r.ec_same_day === 0 ? 'bad' : ''], [pct(r.ec_same_day_pct), r.visit_call ? window.ecFmt.tgtClass(r.ec_same_day_pct) : ''], [rpM(r.sales_same_day_ec)]];
-        cells.forEach(([t, c]) => { const td = document.createElement('td'); td.textContent = t; if (c) td.className = c; tr.appendChild(td); });
+        const cells = [[r.salesman, 'l'], [r.brand, 'l'], [r.depo || '–', 'l'], [int(r.planned)], [int(r.missed), r.missed > 0 ? 'bad' : ''], [r.planned ? pct(r.compliance) : '–', r.planned ? window.ecCompCls(r.compliance) : ''],
+          [int(r.executed)], [int(r.extra)], [int(r.unplanned)], [int(r.visits)], [int(r.calls)], [window.ecFmt.lvTxt(r), r.off_days ? 'warn' : ''], [int(r.ec_same_day), r.visits > 0 && r.ec_same_day === 0 ? 'bad' : ''], [pct(r.ec_same_day_pct), r.visits ? window.ecFmt.tgtClass(r.ec_same_day_pct) : ''], [r.plan_visits ? pct(r.ec_plan_pct) : '–', '', r.plan_visits ? int(r.ec_plan) + ' dari ' + int(r.plan_visits) + ' visit sesuai plan' : ''], [r.off_visits ? pct(r.ec_off_pct) : '–', '', r.off_visits ? int(r.ec_off) + ' dari ' + int(r.off_visits) + ' visit di luar plan' : ''], [int(r.call_tx)], [rpM(r.sales_same_day_ec)]];
+        cells.forEach(([t, c, tt]) => { const td = document.createElement('td'); td.textContent = t; if (c) td.className = c; if (tt) td.title = tt; tr.appendChild(td); }); if (r.sales_id) tr.dataset.sid = r.sales_id;
         tb.appendChild(tr);
       });
   }
@@ -2041,6 +2268,15 @@ window.dash = (function () {
   const BRANDS = ['Xiaomi', 'Samsung', 'Tecno', 'Apple'];
   const sum = (a, f) => a.reduce((t, x) => t + f(x), 0);
   const ratio = (a, b) => (b ? a / b : 0);
+  // Effective call = Visit with same-day billing (Calls with billing are counted separately as call_tx)
+  const isPl = (x) => x.plan === 'Planned', isEcB = (x) => x.act === 'Visit' && !(x.extra && !(x.sd > 0)), nV = (a) => a.filter(isEcB).length;
+  const ecX = (a) => { const vis = a.filter(isEcB), pv = vis.filter(isPl), uv = vis.filter((x) => !isPl(x)), ecP = pv.filter((x) => x.ecd).length, ecU = uv.filter((x) => x.ecd).length;
+    return { visits: a.filter((x) => x.act === 'Visit').length, ec_visits: vis.length, calls: a.filter((x) => x.act === 'Call').length, plan_visits: pv.length, off_visits: uv.length, ec_plan: ecP, ec_plan_pct: ratio(ecP, pv.length), ec_off: ecU, ec_off_pct: ratio(ecU, uv.length), call_tx: a.filter((x) => x.act === 'Call' && x.sd > 0).length }; };
+  const prepped = new WeakSet();
+  const prep = (detail) => { if (prepped.has(detail)) return; prepped.add(detail);
+    const vk = new Set(detail.visits.filter((v) => v.act === 'Visit' && v.plan !== 'N/A').map((v) => v.key)), ck = new Set(detail.visits.filter((v) => v.act === 'Call' && v.plan !== 'N/A').map((v) => v.key));
+    detail.visits.forEach((v) => { if (v.plan !== 'N/A') v.ecd = v.act === 'Visit' && v.sd > 0 ? 1 : 0; });
+    detail.bills.forEach((b) => { b.q = vk.has(b.key) ? 1 : 0; b.qc = !b.q && ck.has(b.key) ? 1 : 0; }); };
   const serial = (iso) => Math.round(Date.parse(iso + 'T00:00:00Z') / 864e5) + 25569;
   const hhmm = (t) => { const m = Math.floor(Math.round((t - Math.floor(t)) * 86400) / 60); return String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
 
@@ -2048,6 +2284,7 @@ window.dash = (function () {
   const dlab = (s) => { const x = new Date(Math.round((s - 25569) * 864e5)); return DAYS[x.getUTCDay()] + ' ' + x.getUTCDate(); };
   // one day (fromIso === toIso) or a range of days, e.g. a week; dayIso is the key written into every row
   function range(detail, fromIso, toIso, salesmen, dayIso, leave, depoMap) {
+    prep(detail);
     const a = serial(fromIso), z = serial(toIso), multi = a !== z, inR = (d) => d >= a && d <= z;
     const V = detail.visits.filter((v) => v.plan !== 'N/A' && inR(v.d)).sort((x, y) => x.t - y.t);
     const P = detail.plans.filter((p) => inR(p.d)).sort((x, y) => x.d - y.d);
@@ -2063,16 +2300,16 @@ window.dash = (function () {
       const v = sub(V, (x) => x.brand, br), p = sub(P, (x) => x.brand, br), s = sub(S, (x) => x.sbrand, br);
       const ex = p.filter((x) => x.exec === 'Yes').length, st = sum(s, (x) => x.net), sd = sum(s.filter((x) => x.q), (x) => x.net);
       return { date: dayIso, brand: br, planned: p.length, executed: ex, missed: p.length - ex, compliance: ratio(ex, p.length), extra: sum(v, (x) => x.extra), visit_call: v.length,
-        unplanned: v.filter((x) => x.plan === 'Unplanned').length, ec_same_day: sum(v, (x) => x.ecd), ec_same_day_pct: ratio(sum(v, (x) => x.ecd), v.length),
-        sales_total: st, sales_same_day_ec: sd, pct_sales_same_day_ec: ratio(sd, st), ...(dp ? { depo: dp } : {}) };
+        unplanned: v.filter((x) => x.plan === 'Unplanned').length, ec_same_day: sum(v, (x) => x.ecd), ec_same_day_pct: ratio(sum(v, (x) => x.ecd), nV(v)), ...ecX(v),
+        sales_total: st, sales_same_day_ec: sd, pct_sales_same_day_ec: ratio(sd, st), sales_call_tx: sum(s.filter((x) => x.qc), (x) => x.net), ...(dp ? { depo: dp } : {}) };
     }));
     const daily_salesman = [...new Set([...V.map((v) => v.sid), ...P.map((p) => p.sid)])].sort().map((sid) => {
       const v = V.filter((x) => x.sid === sid), p = P.filter((x) => x.sid === sid), s = S.filter((x) => x.sid === sid);
       const ex = p.filter((x) => x.exec === 'Yes').length, st = sum(s, (x) => x.net), sd = sum(s.filter((x) => x.q), (x) => x.net);
       return { date: dayIso, sales_id: sid, salesman: sid === '(no ID)' ? '(no Sales ID)' : nm.get(sid) || (p[0] && p[0].name) || (v[0] && v[0].name) || sid,
         brand: p.length ? p[0].brand : (v[0] ? v[0].brand : ''), depo: dpOf(sid), planned: p.length, executed: ex, missed: p.length - ex, compliance: ratio(ex, p.length), extra: sum(v, (x) => x.extra),
-        visit_call: v.length, unplanned: v.filter((x) => x.plan === 'Unplanned').length, ec_same_day: sum(v, (x) => x.ecd), ec_same_day_pct: ratio(sum(v, (x) => x.ecd), v.length),
-        sales_same_day_ec: sd, sales_total: st, pct_sales_same_day_ec: ratio(sd, st) };
+        visit_call: v.length, unplanned: v.filter((x) => x.plan === 'Unplanned').length, ec_same_day: sum(v, (x) => x.ecd), ec_same_day_pct: ratio(sum(v, (x) => x.ecd), nV(v)), ...ecX(v),
+        sales_same_day_ec: sd, sales_total: st, pct_sales_same_day_ec: ratio(sd, st), sales_call_tx: sum(s.filter((x) => x.qc), (x) => x.net) };
     });
     const dps = new Map((salesmen || []).filter((s) => !s.split && s.depos && s.depos.includes(',')).map((s) => [s.sales_id, s.depos.split(', ')]));
     daily_salesman.forEach((r) => { if (dps.has(r.sales_id)) r.depos = dps.get(r.sales_id).join(', '); });
@@ -2081,13 +2318,13 @@ window.dash = (function () {
         const v = V.filter((x) => x.sid === r.sales_id && rdp(x) === dp), p = P.filter((x) => x.sid === r.sales_id && rdp(x) === dp), s = S.filter((x) => x.sid === r.sales_id && rdp(x) === dp);
         if (!p.length && !v.length && !s.length) return; const ex = p.filter((x) => x.exec === 'Yes').length, st = sum(s, (x) => x.net), sd = sum(s.filter((x) => x.q), (x) => x.net);
         daily_salesman.push({ ...r, split: 1, depo: dp, planned: p.length, executed: ex, missed: p.length - ex, compliance: ratio(ex, p.length), extra: sum(v, (x) => x.extra), visit_call: v.length,
-          unplanned: v.filter((x) => x.plan === 'Unplanned').length, ec_same_day: sum(v, (x) => x.ecd), ec_same_day_pct: ratio(sum(v, (x) => x.ecd), v.length), sales_same_day_ec: sd, sales_total: st, pct_sales_same_day_ec: ratio(sd, st) });
+          unplanned: v.filter((x) => x.plan === 'Unplanned').length, ec_same_day: sum(v, (x) => x.ecd), ec_same_day_pct: ratio(sum(v, (x) => x.ecd), nV(v)), ...ecX(v), sales_same_day_ec: sd, sales_total: st, pct_sales_same_day_ec: ratio(sd, st) });
       });
     });
     const daily_visits = V.map((v, k) => ({
       visit_id: 'V' + String(k + 1).padStart(4, '0'), date: dayIso, time: multi ? dlab(v.d) + ' · ' + hhmm(v.t) : hhmm(v.t), sales_id: v.sid, salesman: v.name, brand: v.brand, depo: rdp(v), dealer_code: v.dealer, dealer: v.dname,
       activity: v.act, plan_status: v.plan === 'Planned' ? (v.extra ? 'Extra check-in' : 'Planned') : (v.msub || v.utype), hasil_visit: v.hasil, same_day_sales: v.sd,
-      effective_same_day: v.ecd ? 'Yes' : 'No' }));
+      effective_same_day: v.ecd ? 'Yes' : v.act === 'Call' && v.sd > 0 ? 'Call + billing' : 'No' }));
     const seen = new Map();
     const daily_missed = P.filter((p) => p.exec !== 'Yes').map((p) => {
       const n = (seen.get(p.key) || 0) + 1; seen.set(p.key, n);
@@ -2103,20 +2340,87 @@ window.dash = (function () {
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
 <script>
+// dealer filter (Detail plan, Plan & frekuensi): pick "NAME · CODE" from the list, or type part of a name / BP code
+window.ecDealerF = {
+  matcher(inputId) {
+    const v = (document.getElementById(inputId).value || '').trim(); if (!v) return null;
+    const m = v.match(/·\s*(\S+)\s*$/); const code = m ? m[1] : null, t = v.toLowerCase();
+    return (dealer, name) => (code ? String(dealer) === code : (String(dealer) + ' ' + (name || '')).toLowerCase().includes(t));
+  },
+  fill(listId, pairs) {
+    const dl = document.getElementById(listId), seen = new Map();
+    pairs.forEach(([c, n]) => { if (c && !seen.has(c)) seen.set(c, n || ''); });
+    const sig = [...seen.keys()].join(','); if (dl.dataset.sig === sig) return; dl.dataset.sig = sig;
+    dl.replaceChildren(...[...seen].sort((x, y) => x[1].localeCompare(y[1])).map(([c, n]) => { const o = document.createElement('option'); o.value = n + ' · ' + c; return o; }));
+  }
+};
+</script>
+<script>
+// pager for long tables: rows per page (25/50/100/200/500/Semua) + previous/next
+window.ecPager = function (hostId, scrollSel, st, redraw) {
+  const host = document.getElementById(hostId), int = d3.format(',');
+  const dd = document.createElement('div'); dd.className = 'pg-dd';
+  const sel = document.createElement('button'); sel.type = 'button'; sel.className = 'pg-ddbtn'; sel.setAttribute('aria-haspopup', 'listbox'); sel.setAttribute('aria-expanded', 'false'); sel.setAttribute('aria-label', 'Jumlah baris per halaman');
+  const menu = document.createElement('ul'); menu.className = 'pg-menu'; menu.setAttribute('role', 'listbox'); menu.hidden = true;
+  const lbl = (n) => (n ? String(n) : 'Semua');
+  const setBtn = () => { sel.textContent = lbl(st.ps); };
+  const openM = (o) => { menu.hidden = !o; sel.setAttribute('aria-expanded', String(o)); if (o) { const items = [...menu.children]; items.forEach((li) => li.setAttribute('aria-selected', String(+li.dataset.n === st.ps))); (items.find((li) => +li.dataset.n === st.ps) || items[0]).focus(); } };
+  const choose = (n) => { st.ps = n; st.pg = 0; setBtn(); openM(false); sel.focus(); redraw(); };
+  [25, 50, 100, 200, 500, 0].forEach((n) => { const li = document.createElement('li'); li.setAttribute('role', 'option'); li.tabIndex = -1; li.dataset.n = n; li.textContent = lbl(n); li.addEventListener('click', () => choose(n)); menu.append(li); });
+  sel.addEventListener('click', (e) => { e.stopPropagation(); openM(menu.hidden); });
+  document.addEventListener('click', (e) => { if (!dd.contains(e.target)) openM(false); });
+  menu.addEventListener('keydown', (e) => { const items = [...menu.children]; let i = items.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') { items[Math.min(items.length - 1, i + 1)].focus(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { items[Math.max(0, i - 1)].focus(); e.preventDefault(); }
+    else if ((e.key === 'Enter' || e.key === ' ') && i >= 0) { choose(+items[i].dataset.n); e.preventDefault(); }
+    else if (e.key === 'Escape' || e.key === 'Tab') { openM(false); if (e.key === 'Escape') sel.focus(); } });
+  setBtn(); dd.append(sel, menu);
+  const lab = document.createElement('div'); lab.className = 'pg-size'; lab.append('Tampilkan ', dd, ' baris');
+  const info = document.createElement('span'); info.className = 'pg-info';
+  const mk = (t, a) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'pg-btn'; b.textContent = t; b.setAttribute('aria-label', a); return b; };
+  const first = mk('«', 'Halaman pertama'), prev = mk('‹', 'Halaman sebelumnya'), next = mk('›', 'Halaman berikutnya'), last = mk('»', 'Halaman terakhir');
+  const pos = document.createElement('span'); pos.className = 'pg-pos';
+  const nav = document.createElement('div'); nav.className = 'pg-nav'; nav.append(first, prev, pos, next, last);
+  const right = document.createElement('div'); right.className = 'pg-right'; right.append(info, nav);
+  host.replaceChildren(lab, right);
+  let pages = 1;
+  const go = (p) => { st.pg = Math.max(0, Math.min(pages - 1, p)); redraw(); const sc = document.querySelector(scrollSel); if (sc) sc.scrollTop = 0; };
+  first.addEventListener('click', () => go(0)); prev.addEventListener('click', () => go(st.pg - 1));
+  next.addEventListener('click', () => go(st.pg + 1)); last.addEventListener('click', () => go(pages - 1));
+  window.ecPagers = window.ecPagers || {};
+  const api = {
+    slice(rows) {
+      const n = rows.length, ps = st.ps || n || 1; pages = Math.max(1, Math.ceil(n / ps));
+      if (st.pg >= pages) st.pg = pages - 1; if (st.pg < 0) st.pg = 0;
+      const a = st.pg * ps, b = Math.min(n, a + ps);
+      if (n) { const B = (t) => { const e = document.createElement('b'); e.textContent = t; return e; }; info.replaceChildren(B(int(a + 1) + '–' + int(b)), ' dari ', B(int(n))); } else info.textContent = 'Tidak ada baris';
+      pos.textContent = 'Hal. ' + int(st.pg + 1) + ' / ' + int(pages);
+      first.disabled = prev.disabled = st.pg === 0; next.disabled = last.disabled = st.pg >= pages - 1; nav.hidden = pages <= 1;
+      return rows.slice(a, b);
+    },
+    text() { return info.textContent; },
+    all(fn) { const k = st.ps, g = st.pg; st.ps = 0; st.pg = 0; redraw(); try { return fn(); } finally { st.ps = k; st.pg = g; redraw(); } }
+  };
+  window.ecPagers[hostId] = api; return api;
+};
+</script>
+<script>
 // Detail plan: visits vs the dealer's visit frequency (dataset freq_check), uses the page's month / frequency / search filters
 (function () {
   const { int, brandNow } = window.ecFmt;
   const $ = (id) => document.getElementById(id);
   const sec = $('freqp'), tb = document.querySelector('#fc-table tbody'), head = $('fc-head'), chipsEl = $('fc-chips');
-  const COLS = [['salesman', 'Salesman', 'l'], ['brand', 'Brand', 'l'], ['dealer_name', 'Dealer', 'l'], ['freq_n', 'Frek.', 'l'], ['plans', 'Plan', ''], ['visits', 'Kunjungan', '']];
+  const COLS = [['salesman', 'Salesman', 'l'], ['brand', 'Brand', 'l'], ['depo', 'Depo', 'l'], ['dealer_name', 'Dealer', 'l'], ['freq_n', 'Frek.', 'l'], ['plans', 'Plan', ''], ['visits', 'Kunjungan', ''], ['avg_dur', 'Rata-rata durasi', '']];
   const ORDER = { 'Kurang': 0, 'Sesuai jadwal': 1, 'Belum mulai': 2, 'Tercapai': 3, 'Tanpa frekuensi': 4 };
   const CLS = { 'Kurang': 'bad', 'Sesuai jadwal': '', 'Tercapai': 'good', 'Belum mulai': '', 'Tanpa frekuensi': '' };
   let chip = 'all', sortK = 'status', asc = true, limit = 100;
-  chipsEl.addEventListener('click', (e) => { const b = e.target.closest('[data-fc]'); if (b) { chip = b.dataset.fc; limit = 100; draw(); } });
+  const PG = { pg: 0, ps: 25 }; let pager = null;
+  chipsEl.addEventListener('click', (e) => { const b = e.target.closest('[data-fc]'); if (b) { chip = b.dataset.fc; PG.pg = 0; draw(); } });
   head.addEventListener('click', (e) => { const th = e.target.closest('th[data-k]'); if (!th) return; const k = th.dataset.k; if (sortK === k) asc = !asc; else { sortK = k; asc = k === 'salesman' || k === 'dealer_name' || k === 'brand' || k === 'status'; } draw(); });
   $('fc-more').addEventListener('click', () => { limit += 100; draw(); });
-  ['fc-mon', 'fc-fq'].forEach((id) => $(id).addEventListener('change', () => { limit = 100; draw(); }));
-  $('fc-search').addEventListener('input', () => { limit = 100; draw(); });
+  ['fc-mon', 'fc-fq'].forEach((id) => $(id).addEventListener('change', () => { PG.pg = 0; draw(); }));
+  $('fc-search').addEventListener('input', () => { PG.pg = 0; draw(); });
+  $('fc-dealer').addEventListener('input', () => { PG.pg = 0; draw(); });
   let monSig = '';
   function draw() {
     if (sec.hidden) return;
@@ -2130,7 +2434,9 @@ window.dash = (function () {
     $('fc-month').textContent = d3.utcFormat('%B %Y')(new Date(mo + '-01T00:00:00Z'));
     const sh = res.meta.freq_share && res.meta.freq_share[mo]; $('fc-share').textContent = sh ? sh.elapsed + '/' + sh.work_days : '—';
     const b = brandNow(), sid = window.ecFmt.smId(), dp = window.ecFmt.depoNow();
-    const base = d.data.filter((r) => r.month === mo && (b === 'All' || r.brand === b) && (!sid || r.sales_id === sid) && (!dp || r.depo === dp)
+    const pre = d.data.filter((r) => r.month === mo && (b === 'All' || r.brand === b) && (!sid || r.sales_id === sid) && (!dp || r.depo === dp));
+    window.ecDealerF.fill('fc-dealer-list', pre.map((r) => [r.dealer, r.dealer_name])); const dlm = window.ecDealerF.matcher('fc-dealer');
+    const base = d.data.filter((r) => r.month === mo && (b === 'All' || r.brand === b) && (!sid || r.sales_id === sid) && (!dp || r.depo === dp) && (!dlm || dlm(r.dealer, r.dealer_name))
       && (!fq || (fq === '-' ? !r.freq : r.freq === fq)) && (!q || (r.salesman + ' ' + r.sales_id + ' ' + r.dealer + ' ' + r.dealer_name).toLowerCase().includes(q)));
     const n = (s) => base.filter((r) => r.status === s).length, lack = base.filter((r) => r.status === 'Kurang'), planLow = base.filter((r) => r.plan_vs_freq === 'Plan kurang').length;
     const tile = (lab, val, cmp, color) => { const el = document.createElement('div'); el.className = 'tile'; const l = document.createElement('div'); l.className = 'lab'; l.textContent = lab; const v = document.createElement('div'); v.className = 'val'; v.textContent = val; if (color) v.style.color = color; const c = document.createElement('div'); c.className = 'cmp'; c.textContent = cmp; el.append(l, v, c); return el; };
@@ -2138,9 +2444,10 @@ window.dash = (function () {
     const due = withF.reduce((t, r) => t + r.due_to_date, 0), short = lack.reduce((t, r) => t + r.gap, 0), pc = (x, y) => (y ? d3.format('.1%')(x / y) : '–');
     $('fc-tiles').replaceChildren(
       tile('Dealer', int(base.length), int(new Set(base.map((r) => r.sales_id)).size) + ' salesman'),
-      tile('Sudah tercapai', int(n('Tercapai')), pc(n('Tercapai'), base.length) + ' · kunjungan sudah sesuai frekuensi', 'var(--color-ok)'),
-      tile('Sesuai jadwal', int(n('Sesuai jadwal')), pc(n('Sesuai jadwal'), base.length) + ' · belum penuh, tapi tidak tertinggal'),
-      tile('Tertinggal', int(lack.length), pc(lack.length, base.length) + ' · kurang ' + int(short) + ' kunjungan', lack.length ? 'var(--color-bad)' : ''));
+      tile('Sudah tercapai', int(n('Tercapai')), pc(n('Tercapai'), base.length) + ' · sesuai frekuensi', 'var(--color-ok)'),
+      tile('Sesuai jadwal', int(n('Sesuai jadwal')), pc(n('Sesuai jadwal'), base.length) + ' · belum penuh, tidak tertinggal'),
+      tile('Tertinggal', int(lack.length), pc(lack.length, base.length) + ' · kurang ' + int(short) + ' kunjungan', lack.length ? 'var(--color-bad)' : ''),
+      (() => { const ds = base.reduce((t, r) => t + (r.dur_sum || 0), 0), dn = base.reduce((t, r) => t + (r.dur_n || 0), 0); return tile('Rata-rata durasi kunjungan', dn ? window.ecFmt.fmtDur(ds / dn) : '–', int(dn) + ' Visit/Call · > 4 jam tidak dihitung'); })());
     const chips = [['all', 'Semua'], ['Kurang', 'Tertinggal'], ['Sesuai jadwal', 'Sesuai jadwal'], ['Tercapai', 'Sudah tercapai'], ['planlow', 'Plan < frekuensi']];
     chipsEl.replaceChildren(...chips.map(([k, lab]) => { const c = document.createElement('button'); c.type = 'button'; c.className = 'chip'; c.dataset.fc = k; c.textContent = lab; c.setAttribute('aria-pressed', String(k === chip)); return c; }));
     head.replaceChildren(...COLS.map(([k, lab, c]) => { const th = document.createElement('th'); th.dataset.k = k; th.textContent = lab; if (c) th.className = c; th.setAttribute('aria-sort', k === sortK ? (asc ? 'ascending' : 'descending') : 'none'); return th; }));
@@ -2154,18 +2461,19 @@ window.dash = (function () {
     });
     const pct = (v) => (v == null ? '–' : d3.format('.0%')(v));
     const frag = document.createDocumentFragment();
-    rows.slice(0, limit).forEach((r) => {
+    if (!pager) pager = window.ecPager('fc-pager', '#fc-table', PG, draw);
+    pager.slice(rows).forEach((r) => {
       const tr = document.createElement('tr'); tr.className = 'click'; tr.tabIndex = 0; tr.title = 'Lihat plan dealer ini di Detail plan';
       const go = () => { window.ecPlanFocus = { sid: r.sales_id, dealer: r.dealer, month: r.month, label: r.salesman + ' · ' + r.dealer_name + ' (' + r.dealer + ')' }; dash.setParams({ tab: 'plandet' }); window.scrollTo({ top: 0 }); };
       tr.addEventListener('click', go); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
-      [[r.salesman, 'l'], [r.brand, 'l'], [r.dealer_name + ' · ' + r.dealer, 'l'], [(r.freq || '–') + ((r.plans_off || r.plans_hol) && r.freq_base ? ' → ' + r.freq_n : ''), 'l', (r.plans_off || r.plans_hol) && r.freq_base ? 'Target ' + r.freq_n + ': ' + r.freq + ' dikurangi ' + [r.plans_off ? r.plans_off + ' plan di hari izin' : '', r.plans_hol ? r.plans_hol + ' plan di hari libur nasional' : ''].filter(Boolean).join(' dan ') : ''], [int(r.plans), r.plan_vs_freq === 'Plan kurang' ? 'warn' : '', r.plan_vs_freq + (r.plans_off ? ' · ' + r.plans_off + ' plan di hari izin' : '') + (r.plans_hol ? ' · ' + r.plans_hol + ' plan di hari libur' : '')],
-        [int(r.visits) + (r.calls ? ' (' + r.calls + ' call)' : ''), CLS[r.status] || '', r.status + (r.status === 'Kurang' ? ', kurang ' + r.gap + ' kunjungan' : '')]]
+      [[r.salesman, 'l'], [r.brand, 'l'], [r.depo || '–', 'l'], [r.dealer_name + ' · ' + r.dealer, 'l'], [(r.freq || '–') + ((r.plans_off || r.plans_hol) && r.freq_base ? ' → ' + r.freq_n : ''), 'l', (r.plans_off || r.plans_hol) && r.freq_base ? 'Target ' + r.freq_n + ': ' + r.freq + ' dikurangi ' + [r.plans_off ? r.plans_off + ' plan di hari izin' : '', r.plans_hol ? r.plans_hol + ' plan di hari libur nasional' : ''].filter(Boolean).join(' dan ') : ''], [int(r.plans), r.plan_vs_freq === 'Plan kurang' ? 'warn' : '', r.plan_vs_freq + (r.plans_off ? ' · ' + r.plans_off + ' plan di hari izin' : '') + (r.plans_hol ? ' · ' + r.plans_hol + ' plan di hari libur' : '')],
+        [int(r.visits) + (r.calls ? ' (' + r.calls + ' call)' : ''), CLS[r.status] || '', r.status + (r.status === 'Kurang' ? ', kurang ' + r.gap + ' kunjungan' : '')], [window.ecFmt.fmtDur(r.avg_dur), '', r.dur_n ? 'Rata-rata dari ' + r.dur_n + ' Visit/Call' : '']]
         .forEach(([t, c, tip]) => { const td = document.createElement('td'); td.textContent = t; if (c) td.className = c; if (tip) td.title = tip; tr.appendChild(td); });
       frag.appendChild(tr);
     });
     tb.replaceChildren(frag);
-    $('fc-count').textContent = int(Math.min(limit, rows.length)) + ' dari ' + int(rows.length) + ' dealer.';
-    $('fc-more').hidden = rows.length <= limit;
+    $('fc-count').textContent = rows.length ? pager.text() + ' dealer.' : '';
+    $('fc-more').hidden = true;
   }
   dash.onData(draw);
 })();
@@ -2181,13 +2489,16 @@ window.dash = (function () {
   const fD = d3.utcFormat('%a %-d %b'), fT = d3.utcFormat('%-d %b %H:%M');
   const dLab = (s) => fD(new Date(Math.round((s - 25569) * 864e5)));
   const tLab = (s) => (s ? fT(new Date(Math.round((s - 25569) * 864e5))) : '');
-  const COLS = [['d', 'Tanggal', 'l'], ['wk', 'Minggu', 'l'], ['name', 'Salesman', 'l'], ['brand', 'Brand', 'l'], ['depo', 'Depo', 'l'], ['dealer', 'BP Code', 'l'], ['dname', 'Dealer', 'l'], ['freq', 'Frek.', 'l'], ['ts', 'Submit', 'l'], ['status', 'Status', 'l'], ['ach', 'Pencapaian', ''], ['adj', 'Penyesuaian', 'l']];
+  const COLS = [['d', 'Tanggal', 'l'], ['wk', 'Minggu', 'l'], ['name', 'Salesman', 'l'], ['brand', 'Brand', 'l'], ['depo', 'Depo', 'l'], ['dealer', 'BP Code', 'l'], ['dname', 'Dealer', 'l'], ['freq', 'Frek.', 'l'], ['ts', 'Submit', 'l'], ['status', 'Status', 'l'], ['dur', 'Durasi', ''], ['ach', 'Pencapaian', ''], ['adj', 'Penyesuaian', 'l']];
   let rowsAll = null, visAll = [], loadedFor = null, loading = false, sortK = 'd', asc = true, limit = 300, monSig = '';
+  const PG = { pg: 0, ps: 25 }; let pager = null;
   const stCls = { 'Dikunjungi': 'good', 'Dikunjungi hari lain': 'warn', 'Tidak dikunjungi': 'bad', 'Izin': 'warn', 'Libur': 'warn', 'Belum lewat': '', 'Dikeluarkan': 'warn' };
-  Object.values(F).forEach((el) => el.addEventListener(el.tagName === 'INPUT' && el.type === 'search' ? 'input' : 'change', (e) => { if (e.target === F.mon) { F.wk.value = ''; F.from.value = ''; F.to.value = ''; fillWeeks(); } limit = 300; draw(); }));
-  $('pd-reset').addEventListener('click', () => { window.ecPlanFocus = null; F.wk.value = ''; F.from.value = ''; F.to.value = ''; F.st.value = ''; F.fq.value = ''; F.fs.value = ''; F.adj.value = ''; F.q.value = ''; limit = 300; draw(); });
+  Object.values(F).forEach((el) => el.addEventListener(el.tagName === 'INPUT' && el.type === 'search' ? 'input' : 'change', (e) => { if (e.target === F.mon) { F.wk.value = ''; F.from.value = ''; F.to.value = ''; fillWeeks(); } PG.pg = 0; draw(); }));
+  $('pd-reset').addEventListener('click', () => { window.ecPlanFocus = null; F.wk.value = ''; F.from.value = ''; F.to.value = ''; F.st.value = ''; F.fq.value = ''; F.fs.value = ''; F.adj.value = ''; F.q.value = ''; PG.pg = 0; draw(); });
   $('pd-more').addEventListener('click', () => { limit += 300; draw(); });
-  $('pd-focus-x').addEventListener('click', () => { window.ecPlanFocus = null; limit = 300; draw(); });
+  $('pd-dealer').addEventListener('input', () => { PG.pg = 0; draw(); });
+  $('pd-reset').addEventListener('click', () => { $('pd-dealer').value = ''; draw(); });
+  $('pd-focus-x').addEventListener('click', () => { window.ecPlanFocus = null; PG.pg = 0; draw(); });
   let focusSeen = null;
   head.addEventListener('click', (e) => { const th = e.target.closest('th[data-k]'); if (!th) return; const k = th.dataset.k; if (sortK === k) asc = !asc; else { sortK = k; asc = true; } draw(); });
   head.replaceChildren(...COLS.map(([k, lab, c]) => { const th = document.createElement('th'); th.dataset.k = k; th.textContent = lab; if (c) th.className = c; return th; }));
@@ -2209,7 +2520,9 @@ window.dash = (function () {
       if (!rowsAll) { msg.textContent = 'Detail plan belum ada untuk data ini. Upload ulang file Billing bulanan untuk menampilkan halaman ini.'; msg.className = 'note bad'; }
       else msg.hidden = true;
     } catch (e) { msg.textContent = 'Detail plan gagal dimuat: ' + e.message; msg.className = 'note bad'; loadedFor = null; }
-    loading = false; draw();
+    loading = false;
+    const now = dash.result && dash.result(); if (now && now.meta.period_start + '|' + now.meta.latest_billing_date + '|' + (now.meta.rows && now.meta.rows.plan) !== loadedFor) { rowsAll = null; ensure(); return; }
+    draw();
   }
   function draw() {
     if (sec.hidden) return;
@@ -2225,7 +2538,7 @@ window.dash = (function () {
       { const cur = F.adj.value, av = [...new Set(rowsAll.map((r) => r.adj || '').filter(Boolean))].sort(); F.adj.replaceChildren(new Option('Semua', ''), new Option('Ada penyesuaian', '*'), new Option('Tanpa penyesuaian', '-'), ...av.map((v) => new Option(v, v))); if ([...F.adj.options].some((o) => o.value === cur)) F.adj.value = cur; } }
     const FX = window.ecPlanFocus || null;
     if (FX && FX !== focusSeen) { focusSeen = FX; if ([...F.mon.options].some((o) => o.value === FX.month)) { F.mon.value = FX.month; fillWeeks(); }
-      F.wk.value = ''; F.from.value = ''; F.to.value = ''; F.st.value = ''; F.fq.value = ''; F.fs.value = ''; F.adj.value = ''; F.q.value = ''; limit = 300; }
+      F.wk.value = ''; F.from.value = ''; F.to.value = ''; F.st.value = ''; F.fq.value = ''; F.fs.value = ''; F.adj.value = ''; F.q.value = ''; PG.pg = 0; }
     $('pd-focus').hidden = !FX; if (FX) $('pd-focus-txt').textContent = 'Plan untuk ' + FX.label;
     const mo = F.mon.value;
     $('pd-month').textContent = d3.utcFormat('%B %Y')(new Date(mo + '-01T00:00:00Z'));
@@ -2233,7 +2546,8 @@ window.dash = (function () {
     const wk = F.wk.value ? +F.wk.value : null, a = F.from.value, z = F.to.value;
     const fcd = dash.data('freq_check'), FCM = new Map((fcd.status === 'ok' ? fcd.data : []).map((x) => [x.month + '|' + x.sales_id + '|' + x.dealer, x]));
     const fcOf = (r) => FCM.get(r.m + '|' + r.sid + '|' + r.dealer);
-    const base = rowsAll.filter((r) => r.m === mo && (!FX || (r.sid === FX.sid && r.dealer === FX.dealer)) && (b === 'All' || r.brand === b) && (!sid || r.sid === sid) && (!dp || r.depo === dp) && (!wk || r.wk === wk)
+    window.ecDealerF.fill('pd-dealer-list', rowsAll.filter((r) => r.m === mo && (b === 'All' || r.brand === b) && (!sid || r.sid === sid) && (!dp || r.depo === dp)).map((r) => [r.dealer, r.dname])); const dlm = window.ecDealerF.matcher('pd-dealer');
+    const base = rowsAll.filter((r) => r.m === mo && (!FX || (r.sid === FX.sid && r.dealer === FX.dealer)) && (b === 'All' || r.brand === b) && (!sid || r.sid === sid) && (!dp || r.depo === dp) && (!wk || r.wk === wk) && (!dlm || dlm(r.dealer, r.dname))
       && (!a || iso(r.d) >= a) && (!z || iso(r.d) <= z) && (!F.fq.value || (F.fq.value === '-' ? !r.freq : r.freq === F.fq.value)) && (!F.fs.value || ((fcOf(r) || {}).status === F.fs.value)) && (!F.adj.value || (F.adj.value === '*' ? !!r.adj : F.adj.value === '-' ? !r.adj : r.adj === F.adj.value))
       && (!q || (r.name + ' ' + r.sid + ' ' + r.dealer + ' ' + r.dname + ' ' + r.sub + ' ' + (r.anote || '')).toLowerCase().includes(q)));
     const rows = base.filter((r) => !F.st.value || r.status === F.st.value);
@@ -2242,7 +2556,7 @@ window.dash = (function () {
     const na = (s) => base.filter((r) => r.adj === s).length;
     // Visit/Call from Data Tracking Visit with the same month / brand / depo / salesman / week / date / search filters
     const dmap = (res.meta && res.meta.depo_map) || {}, wkOf = (d) => { const x = new Date(Math.round((d - 25569) * 864e5)); let w1 = Math.round(Date.UTC(x.getUTCFullYear(), x.getUTCMonth(), 1) / 864e5) + 25569; const wdx = (t) => (new Date(Math.round((t - 25569) * 864e5)).getUTCDay() + 6) % 7; while (wdx(w1) === 6) w1++; return Math.max(1, Math.floor((d - (w1 - wdx(w1))) / 7) + 1); };
-    const vAll = visAll.filter((v) => iso(v.d).slice(0, 7) === mo && (!FX || (v.sid === FX.sid && v.dealer === FX.dealer)) && (b === 'All' || v.brand === b) && (!sid || v.sid === sid) && (!dp || (v.dp || dmap[v.sid] || '') === dp) && (!wk || wkOf(v.d) === wk)
+    const vAll = visAll.filter((v) => iso(v.d).slice(0, 7) === mo && (!FX || (v.sid === FX.sid && v.dealer === FX.dealer)) && (!dlm || dlm(v.dealer, v.dname)) && (b === 'All' || v.brand === b) && (!sid || v.sid === sid) && (!dp || (v.dp || dmap[v.sid] || '') === dp) && (!wk || wkOf(v.d) === wk)
       && (!a || iso(v.d) >= a) && (!z || iso(v.d) <= z) && (!q || (v.name + ' ' + v.sid + ' ' + v.dealer + ' ' + v.dname).toLowerCase().includes(q)));
     const offp = vAll.filter((v) => v.plan === 'Unplanned');
     const tile = (lab, val, cmp, color) => { const el = document.createElement('div'); el.className = 'tile'; const l = document.createElement('div'); l.className = 'lab'; l.textContent = lab; const v = document.createElement('div'); v.className = 'val'; v.textContent = val; if (color) v.style.color = color; const c = document.createElement('div'); c.className = 'cmp'; c.textContent = cmp; el.append(l, v, c); return el; };
@@ -2253,19 +2567,21 @@ window.dash = (function () {
       tile('Plan terlewat', int(miss + other), pctTxt(miss + other, vis + miss + other) + ' · ' + int(other) + ' dikunjungi hari lain, ' + int(miss) + ' tidak dikunjungi', miss + other ? 'var(--color-bad)' : ''),
       tile('Visit di luar plan', int(offp.length), 'Visit/Call tanpa plan di hari itu · ' + pctTxt(offp.length, vAll.length) + ' dari semua Visit/Call'),
       tile('Belum lewat', int(up), 'setelah ' + d3.utcFormat('%-d %b')(new Date(res.meta.latest_billing_date + 'T00:00:00Z'))),
-      tile('Cuti / sakit / training / lainnya', int(off), ['Cuti', 'Sakit', 'Training', 'Lainnya'].map((t) => int(base.filter((r) => r.status === 'Izin' && r.off === t).length) + ' ' + t.toLowerCase()).join(' · ') + ' · tidak dihitung'),
+      tile('Cuti / izin', int(off), ['Cuti', 'Sakit', 'Training', 'Lainnya'].map((t) => int(base.filter((r) => r.status === 'Izin' && r.off === t).length) + ' ' + t.toLowerCase()).join(' · ') + ' · tidak dihitung'),
       tile('Penyesuaian', int(na('ADDITIONAL') + na('REPLACEMENT') + outN), '+' + int(na('ADDITIONAL')) + ' tambah · ' + int(na('REPLACEMENT')) + ' ganti · −' + int(outN) + ' takeout'));
     rows.forEach((r) => { const x = fcOf(r); r.ach = x && x.freq_base ? x.pct : null; });
     const key = (r) => (sortK === 'd' ? r.d * 1e4 + (r.ts || 0) % 1 : r[sortK]);
     rows.sort((x, y) => { const u = key(x), v = key(y); let o = typeof u === 'number' || typeof v === 'number' ? (u || 0) - (v || 0) : String(u || '').localeCompare(String(v || '')); if (!o) o = x.d - y.d || x.name.localeCompare(y.name) || x.dname.localeCompare(y.dname); return asc ? o : -o; });
     head.querySelectorAll('th').forEach((th) => th.setAttribute('aria-sort', th.dataset.k === sortK ? (asc ? 'ascending' : 'descending') : 'none'));
     const frag = document.createDocumentFragment();
-    rows.slice(0, limit).forEach((r) => {
+    if (!pager) pager = window.ecPager('pd-pager', '#pd-table', PG, draw);
+    pager.slice(rows).forEach((r) => {
       const tr = document.createElement('tr'); tr.className = 'click'; tr.tabIndex = 0; tr.title = 'Klik untuk melihat semua plan salesman ini ke dealer ini';
-      const go = () => { window.ecPlanFocus = { sid: r.sid, dealer: r.dealer, month: r.m, label: r.name + ' · ' + r.dname + ' (' + r.dealer + ')' }; limit = 300; draw(); document.getElementById('pd-focus').scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+      const go = () => { window.ecPlanFocus = { sid: r.sid, dealer: r.dealer, month: r.m, label: r.name + ' · ' + r.dname + ' (' + r.dealer + ')' }; PG.pg = 0; draw(); document.getElementById('pd-focus').scrollIntoView({ behavior: 'smooth', block: 'center' }); };
       tr.addEventListener('click', go); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
       [[dLab(r.d), 'l'], ['W' + r.wk, 'l'], [r.name, 'l'], [r.brand, 'l'], [r.depo || '–', 'l'], [r.dealer, 'l'], [r.dname, 'l'], [r.freq || '–', 'l'], [tLab(r.ts), 'l'],
         [r.status + (r.off ? ' (' + r.off.toLowerCase() + ')' : '') + (r.status === 'Dikunjungi' && r.via && r.via !== 'Visit' ? ' · ' + r.via : ''), 'l ' + (stCls[r.status] || '')],
+        [window.ecFmt.fmtDur(r.dur) + (r.dur > 240 ? ' ⚠' : ''), r.dur > 240 ? 'warn' : '', r.dur > 240 ? 'Lebih dari 4 jam, kemungkinan lupa check-out' : r.dur != null ? 'Durasi Visit/Call ke dealer ini di hari plan' : ''],
         ...(() => { const x = fcOf(r); if (!x || !x.freq_base) return [['–', '']]; const cls = x.status === 'Kurang' ? 'bad' : x.status === 'Tercapai' ? 'good' : '';
           return [[int(x.visits) + '/' + int(x.freq_n) + ' · ' + d3.format('.0%')(x.pct), cls, 'Kunjungan ke dealer ini bulan ini / target ' + x.freq_n + (x.plans_off || x.plans_hol ? ' (' + x.freq + ' − ' + (x.plans_off + (x.plans_hol || 0)) + ' plan di hari izin/libur)' : ' (' + x.freq + ')') + (x.status === 'Kurang' ? ' · tertinggal ' + x.gap + ' kunjungan' : '')]]; })(),
         [r.adj || '–', 'l' + (r.adj ? ' warn' : ''), r.anote || '']]
@@ -2273,8 +2589,8 @@ window.dash = (function () {
       frag.appendChild(tr);
     });
     tb.replaceChildren(frag);
-    $('pd-count').textContent = int(Math.min(limit, rows.length)) + ' dari ' + int(rows.length) + ' baris.';
-    $('pd-more').hidden = rows.length <= limit;
+    $('pd-count').textContent = rows.length ? pager.text() + ' baris.' : '';
+    $('pd-more').hidden = true;
   }
   dash.onData(() => { if (!sec.hidden) { if (dash.result && dash.result() && loadedFor && loadedFor !== (dash.result().meta.period_start + '|' + dash.result().meta.latest_billing_date + '|' + (dash.result().meta.rows && dash.result().meta.rows.plan))) { rowsAll = null; loadedFor = null; monSig = ''; } draw(); } });
 })();
@@ -2309,7 +2625,7 @@ window.dash = (function () {
     if (!has) { tilesEl.replaceChildren(); headRow.replaceChildren(); return; }
     { const A = res.meta.plan_adjust, el = document.getElementById('pw-adj');
       if (A && A.list && A.list.length) { const rp = A.list.filter((x) => x.action === 'REPLACEMENT').length, ad = A.list.filter((x) => x.action === 'ADDITIONAL').length;
-        const tk = A.list.filter((x) => x.action === 'TAKEOUT' && x.result === 'plan removed').length; el.textContent = 'Penyesuaian dari Adjustment Data Sales: +' + ad + ' tambah · ' + rp + ' ganti dealer · −' + tk + ' takeout. Rinciannya di tab Detail plan.'; el.hidden = false; }
+        const tk = A.list.filter((x) => x.action === 'TAKEOUT' && x.result === 'plan removed').length; el.textContent = 'Penyesuaian: +' + ad + ' tambah · ' + rp + ' ganti dealer · −' + tk + ' takeout (rincian di Detail plan).'; el.hidden = false; }
       else el.hidden = true; }
     { const X = (res.meta.plan_exempt || []).filter((x) => !MO || (x.to >= MO.from && x.from <= MO.to)), el = document.getElementById('pw-ex'); const dd = (a) => d3.utcFormat('%-d %b')(new Date(a + 'T00:00:00Z'));
       el.hidden = !X.length; el.textContent = X.length ? 'Dikecualikan: ' + X.map((x) => x.salesman + ' ' + (x.from === x.to ? dd(x.from) : dd(x.from) + '–' + dd(x.to)) + (x.reason ? ' (' + x.reason.replace(x.salesman + ' ', '') + ')' : '')).join('; ') + '.' : ''; }
@@ -2323,7 +2639,7 @@ window.dash = (function () {
     const base = d.data.filter((r) => (b === 'All' || r.brand === b) && window.ecFmt.inDepo(r) && (!sid || r.sales_id === sid));
 
     { const hl = (MO && MO.holidays) || [], hEl = document.getElementById('pw-cal-hol'), hd = res.meta.plan_hidden || []; hEl.hidden = !hl.length && !hd.length;
-      hEl.textContent = (hl.length ? 'Libur nasional (bukan hari kerja, tidak wajib diisi): ' + hl.map((h) => d3.utcFormat('%a %-d %b')(new Date(h.date + 'T00:00:00Z')) + ' – ' + h.name).join('; ') + '. ' : '') + (hd.length ? 'Tidak ditampilkan: ' + hd.map((x) => x.salesman + (x.reason ? ' (' + x.reason + ')' : '')).join('; ') + '.' : ''); }
+      hEl.textContent = (hl.length ? 'Libur nasional: ' + hl.map((h) => d3.utcFormat('%a %-d %b')(new Date(h.date + 'T00:00:00Z')) + ' – ' + h.name).join('; ') + '. ' : '') + (hd.length ? 'Tidak ditampilkan: ' + hd.map((x) => x.salesman + (x.reason ? ' (' + x.reason + ')' : '')).join('; ') + '.' : ''); }
     // cards: one per week — salesmen whose week is not fully planned (Mon–Sat)
     tilesEl.replaceChildren(...W.map((w) => {
       const k = 'w' + w.week, inc = base.filter((r) => r[k + '_status'] !== 'ok'), empty = inc.filter((r) => r[k + '_status'] === 'none').length;
@@ -2371,8 +2687,13 @@ window.dash = (function () {
   const say = (t, cls) => { status.textContent = t; status.className = cls || ''; };
   const fmtD = (iso) => d3.utcFormat('%-d %b %Y')(new Date(iso.slice(0, 10) + 'T00:00:00Z'));
   const fmtT = (iso) => d3.timeFormat('%-d %b %Y, %H:%M')(new Date(iso));
-  const KEY = 'ec-dashboard-v1';
+  const KEY = 'ec-dashboard-v1', KEY2 = 'ec-dashboard-v2';
   let current = null; // { doc, result, detail, source }
+  let months = {}, selKey = null; // 'YYYY-MM' -> { doc, result, detail, source }; every month is kept
+  const mKey = (x) => (x && x.result && x.result.meta ? x.result.meta.period_start.slice(0, 7) : null);
+  const keysDesc = () => Object.keys(months).sort().reverse();
+  window.ecMonths = { list: keysDesc, current: () => selKey, select: (k) => { if (months[k]) { selKey = k; const m = months[k]; use(m.doc, m.result, m.source, m.detail); } }, result: async (k) => (months[k] ? months[k].result : null), detail: async (k) => (months[k] ? months[k].detail : null) };
+  const localMonths = () => { const o = {}; Object.entries(months).forEach(([k, m]) => { if (m.source === 'local') o[k] = { doc: m.doc, result: m.result, detail: m.detail }; }); return o; };
   // IndexedDB keeps the full upload (incl. row detail for the Excel download) in this browser
   const idb = () => new Promise((res, rej) => { const r = indexedDB.open('ec-dashboard', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
   const idbGet = async (k) => { const d = await idb(); return new Promise((res, rej) => { const q = d.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); };
@@ -2388,8 +2709,8 @@ window.dash = (function () {
     document.querySelectorAll('.period').forEach((x) => { x.textContent = p.long; });
     document.querySelectorAll('.period-short').forEach((x) => { x.textContent = p.short; });
     const wn = $('weeknote'); if (wn) wn.textContent = m.weeks.map((w) => w.week + ' = ' + d3.utcFormat('%-d')(new Date(w.from + 'T00:00:00Z')) + '–' + d3.utcFormat('%-d %b')(new Date(w.to + 'T00:00:00Z'))).join(', ') + '.';
-    $('src-line').textContent = 'Data ' + p.long + ' dari ' + (doc.file_name || 'file billing') + (doc.uploaded_at ? ', diproses ' + fmtT(doc.uploaded_at) : '') + (source === 'local' ? ' (tersimpan di browser ini).' : ' (data.json).');
-    $('dl-btn').disabled = false; $('clear-btn').disabled = source !== 'local'; $('clear-btn').title = source === 'local' ? '' : 'Data sekarang dari data.json, tidak ada data tersimpan di browser ini'; $('xl-row').hidden = !(current && current.detail);
+    $('src-line').textContent = 'Data ' + p.long + ' dari ' + (doc.file_name || 'file billing') + (doc.uploaded_at ? ' · diproses ' + fmtT(doc.uploaded_at) : '') + (source === 'local' ? ' · tersimpan di browser.' : ' · data.json.');
+    $('dl-btn').disabled = false; $('clear-btn').disabled = !Object.values(months).some((x) => x.source === 'local'); $('clear-btn').title = source === 'local' ? '' : 'Data sekarang dari data.json, tidak ada data tersimpan di browser ini'; $('xl-row').hidden = !(current && current.detail);
   }
   function setEmpty(on) { empty.hidden = !on; main.hidden = on; }
   // ---- day picker: latest day comes with the data; other days are rebuilt from the row detail
@@ -2460,12 +2781,20 @@ window.dash = (function () {
       const miss = Object.entries({ 'Plan Visit': WANT.plan, 'Data Tracking Visit': WANT.track, 'Billing Sales B2B …': WANT.bill }).filter(([, re]) => !pick(re)).map(([n]) => n);
       if (miss.length) throw new Error('Sheet tidak ditemukan: ' + miss.join(', ') + '. Sheet di file ini: ' + wb.sheetNames.join(', ') + '.');
       say('Menghitung effective call…'); await new Promise((r) => setTimeout(r, 30));
-      const full = window.ecCompute({ plan: wb.rows[pick(WANT.plan)], track: wb.rows[pick(WANT.track)], bill: wb.rows[pick(WANT.bill)], target: pick(WANT.target) ? wb.rows[pick(WANT.target)] : null, adjust: pick(WANT.adjust) ? wb.rows[pick(WANT.adjust)] : null, exempt: [...EC_PLAN_EXEMPT, ...(pick(WANT.exempt) ? wb.rows[pick(WANT.exempt)] : [])], plan_hide: EC_PLAN_HIDE, holidays: [...EC_HOLIDAYS, ...(pick(WANT.holidays) ? wb.rows[pick(WANT.holidays)] : [])] }, { detail: true });
+      // every Billing sheet is read (e.g. "Billing Sales B2B November" + "… Desember"); the Target sheet named after the latest month is used
+      const all = (re) => wb.sheetNames.filter((n) => re.test(n.trim()));
+      const lastT = Math.max(0, ...wb.rows[pick(WANT.track)].map((r) => Math.floor(+r['Tgl. Kunjungan'] || 0)));
+      const mi = lastT ? new Date(Math.round((lastT - 25569) * 864e5)).getUTCMonth() : -1;
+      const MN = [['januari', 'january', 'jan'], ['februari', 'february', 'feb'], ['maret', 'march', 'mar'], ['april', 'apr'], ['mei', 'may'], ['juni', 'june', 'jun'], ['juli', 'july', 'jul'], ['agustus', 'august', 'agu', 'aug'], ['september', 'sep'], ['oktober', 'october', 'okt', 'oct'], ['november', 'nov'], ['desember', 'december', 'des', 'dec']];
+      const tSheet = (mi >= 0 && all(WANT.target).find((n) => MN[mi].some((w) => new RegExp('\\b' + w + '\\b', 'i').test(n)))) || pick(WANT.target);
+      const full = window.ecCompute({ plan: wb.rows[pick(WANT.plan)], track: wb.rows[pick(WANT.track)], bill: all(WANT.bill).flatMap((n) => wb.rows[n]), target: tSheet ? wb.rows[tSheet] : null, adjust: pick(WANT.adjust) ? wb.rows[pick(WANT.adjust)] : null, exempt: [...EC_PLAN_EXEMPT, ...(pick(WANT.exempt) ? wb.rows[pick(WANT.exempt)] : [])], plan_hide: EC_PLAN_HIDE, holidays: [...EC_HOLIDAYS, ...(pick(WANT.holidays) ? wb.rows[pick(WANT.holidays)] : [])] }, { detail: true });
       const { detail, ...result } = full;
       const doc = { file_name: file.name, uploaded_at: new Date().toISOString() };
-      try { await idbSet(KEY, { doc, result, detail }); } catch (e) { /* storage blocked: still show it */ }
-      use(doc, result, 'local', detail);
-      say('Selesai. Data sekarang sampai ' + fmtD(result.meta.latest_billing_date) + ' (kunjungan terakhir di Data Tracking Visit' + (result.meta.billing_max_date && result.meta.billing_max_date > result.meta.latest_billing_date ? '; billing setelah tanggal ini belum dihitung' : '') + '; ' + d3.format(',')(result.meta.rows.billing) + ' baris billing, ' + d3.format(',')(result.meta.rows.tracking) + ' check-in, ' + d3.format(',')(result.meta.rows.plan) + ' plan' + (result.meta.target && result.meta.target.has_target ? ', ' + d3.format(',')(result.meta.target.rows) + ' baris target' : ', tanpa sheet Target') + ').', 'ok');
+      const key = result.meta.period_start.slice(0, 7);
+      months[key] = { doc, result, detail, source: 'local' }; selKey = key;
+      try { await idbSet(KEY2, { months: localMonths() }); await idbDel(KEY); } catch (e) { /* storage blocked: still show it */ }
+      use(doc, result, 'local', detail); window.ecFillMonths && window.ecFillMonths();
+      say('Selesai · data s.d. ' + fmtD(result.meta.latest_billing_date) + ' (kunjungan terakhir' + (result.meta.billing_max_date && result.meta.billing_max_date > result.meta.latest_billing_date ? '; billing setelah tanggal ini belum dihitung' : '') + '; ' + d3.format(',')(result.meta.rows.billing) + ' baris billing, ' + d3.format(',')(result.meta.rows.tracking) + ' check-in, ' + d3.format(',')(result.meta.rows.plan) + ' plan' + (result.meta.target && result.meta.target.has_target ? ', ' + d3.format(',')(result.meta.target.rows) + ' baris target' : ', tanpa sheet Target') + ').', 'ok');
     } catch (e) {
       say((e && e.message) || 'File tidak bisa diproses.', 'err');
     } finally { btn.removeAttribute('aria-disabled'); input.value = ''; }
@@ -2473,28 +2802,37 @@ window.dash = (function () {
   input.addEventListener('change', () => handle(input.files[0]));
   btn.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
 
+  window.ecSave = async (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); };
   $('dl-btn').addEventListener('click', () => {
     if (!current) return;
-    const blob = new Blob([JSON.stringify({ doc: current.doc, result: current.result, detail: current.detail })], { type: 'application/json' });
+    const all = {}; Object.entries(months).forEach(([k, m]) => { all[k] = { doc: m.doc, result: m.result, detail: m.detail }; });
+    const blob = new Blob([JSON.stringify({ version: 2, months: all })], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'data.json';
     document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   });
   $('clear-btn').addEventListener('click', async () => {
     try { localStorage.removeItem(KEY); } catch (e) { /* ignore */ }
-    try { await idbDel(KEY); } catch (e) { /* ignore */ }
+    try { await idbDel(KEY); await idbDel(KEY2); } catch (e) { /* ignore */ }
     say('Data di browser ini dihapus.'); boot();
   });
 
   async function boot() {
-    let local = null, shared = null;
-    try { local = await idbGet(KEY); } catch (e) { local = null; }
-    if (!local) { try { const t = localStorage.getItem(KEY); if (t) local = JSON.parse(t); } catch (e) { local = null; } }
+    let local = null, legacy = null, shared = null;
+    try { local = await idbGet(KEY2); } catch (e) { local = null; }
+    try { legacy = await idbGet(KEY); } catch (e) { legacy = null; }
+    if (!legacy) { try { const t = localStorage.getItem(KEY); if (t) legacy = JSON.parse(t); } catch (e) { legacy = null; } }
     try { const r = await fetch('data.json', { cache: 'no-store' }); if (r.ok) shared = await r.json(); } catch (e) { shared = null; }
+    // data.json / browser data: { months: { 'YYYY-MM': { doc, result, detail } } } or the older single-month { doc, result, detail }
+    const norm = (x) => { if (!x) return {}; if (x.months) return x.months; if (x.result) { const k = mKey(x); return k ? { [k]: x } : {}; } return {}; };
     const ts = (x) => (x && x.doc && x.doc.uploaded_at) || '';
-    const pickL = local && local.result && (!shared || ts(local) >= ts(shared));
-    if (pickL) use(local.doc, local.result, 'local', local.detail);
-    else if (shared && shared.result) use(shared.doc || {}, shared.result, 'shared', shared.detail);
-    else { current = null; dash._set({ status: 'missing', result: null }); setEmpty(true); $('src-line').textContent = 'Belum ada data. Upload file Billing bulanan untuk mulai.'; $('dl-btn').disabled = true; $('clear-btn').disabled = true; }
+    months = {};
+    const add = (src, obj) => Object.entries(norm(obj)).forEach(([k, m]) => { if (!m || !m.result) return; if (!months[k] || ts(m) > ts(months[k]) || (ts(m) === ts(months[k]) && src === 'local')) months[k] = { doc: m.doc || {}, result: m.result, detail: m.detail || null, source: src }; });
+    add('shared', shared); add('local', legacy); add('local', local);
+    const ks = keysDesc();
+    if (!ks.length) { current = null; selKey = null; window.ecFillMonths && window.ecFillMonths(); dash._set({ status: 'missing', result: null }); setEmpty(true); $('src-line').textContent = 'Belum ada data. Upload file Billing bulanan untuk mulai.'; $('dl-btn').disabled = true; $('clear-btn').disabled = true; return; }
+    if (!selKey || !months[selKey]) selKey = ks[0];
+    const m = months[selKey]; use(m.doc, m.result, m.source, m.detail); window.ecFillMonths && window.ecFillMonths();
+    $('clear-btn').disabled = !Object.values(months).some((x) => x.source === 'local');
   }
   const xlBtn = $('xl-btn'), xlSt = $('xl-status');
   xlBtn.addEventListener('click', async () => {
@@ -2512,5 +2850,274 @@ window.dash = (function () {
 })();
 </script>
 
+<script>
+/* when switching tabs while scrolled down, bring the new tab's top just under the sticky bar */
+document.addEventListener('click',function(e){var t=e.target.closest&&e.target.closest('.ec .stickybar .tab');if(!t)return;var m=document.getElementById('main');if(!m)return;var top=Math.max(0,m.getBoundingClientRect().top+window.scrollY-6);if(window.scrollY>top+1)requestAnimationFrame(function(){window.scrollTo({top:top})});},true);
+</script>
+<script>
+/* status text stays on one line; full text shows on hover */
+(function(){['upd-status','xl-status'].forEach(function(id){var el=document.getElementById(id);if(!el)return;var sync=function(){el.title=el.textContent.trim();};sync();new MutationObserver(sync).observe(el,{childList:true,characterData:true,subtree:true});});})();
+</script>
+<script>
+// colour the Kepatuhan plan tiles (daily + month) by the compliance thresholds
+(function () {
+  const paint = (el) => { const v = parseFloat(el.textContent.replace(/,/g, '')); const c = isNaN(v) ? '' : window.ecCompCls(v / 100); el.style.color = c === 'good' ? 'var(--color-ok)' : c === 'bad' ? 'var(--color-bad)' : ''; };
+  ['#tile-compliance .val', '#dtile-compliance .val'].forEach((sel) => { const el = document.querySelector(sel); if (!el) return; paint(el); new MutationObserver(() => paint(el)).observe(el, { childList: true, characterData: true, subtree: true }); });
+})();
+</script>
+<script>
+// Hover details for leave "Lainnya" (only some dealers taken out): which salesman, which day, why, how many dealers
+(function () {
+  const tip = document.createElement('div'); tip.className = 'ectip'; tip.setAttribute('role', 'tooltip'); tip.hidden = true; document.body.appendChild(tip);
+  let cur = null;
+  const show = (el) => { const t = el.dataset.tip; if (!t) return; cur = el; tip.replaceChildren(); const [head, ...lines] = t.split('\n');
+    const h = document.createElement('div'); h.className = 'ectip-h'; h.textContent = head; tip.append(h);
+    const g = document.createElement('div'); g.className = 'ectip-g' + (el.dataset.cols ? ' cols' : '');
+    (el.dataset.cols ? el.dataset.cols.split('|') : ['Tanggal', 'Salesman', 'Alasan', 'Dealer']).forEach((t) => { const c = document.createElement('span'); c.className = 'ectip-th'; c.textContent = t; g.append(c); });
+    lines.forEach((ln) => ln.split('\t').forEach((t, i) => { const c = document.createElement('span'); c.className = 'ectip-c' + (i === 3 && !el.dataset.cols ? ' n' : ''); c.textContent = t; g.append(c); }));
+    tip.append(g);
+    tip.hidden = false; const r = el.getBoundingClientRect(), w = tip.offsetWidth, hgt = tip.offsetHeight;
+    let left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), innerWidth - w - 8), top = r.bottom + 8; if (top + hgt > innerHeight - 8) top = Math.max(8, r.top - hgt - 8);
+    tip.style.left = left + 'px'; tip.style.top = top + 'px'; };
+  const hide = () => { tip.hidden = true; cur = null; };
+  document.addEventListener('mouseover', (e) => { const el = e.target.closest && e.target.closest('[data-tip]'); if (el && el !== cur) show(el); else if (!el && cur) hide(); });
+  document.addEventListener('focusin', (e) => { const el = e.target.closest && e.target.closest('[data-tip]'); if (el) show(el); });
+  document.addEventListener('focusout', hide);
+  document.addEventListener('click', (e) => { const el = e.target.closest && e.target.closest('[data-tip]'); if (el) { if (cur === el) hide(); else show(el); } });
+  window.addEventListener('scroll', hide, true);
+
+  const fD = (iso) => d3.utcFormat('%a %-d %b')(new Date(iso + 'T00:00:00Z'));
+  // leave rows of type Lainnya inside [from, to] matching the page filters (brand / depo / salesman), or one salesman
+  window.ecLvTip = (from, to, sid) => {
+    const res = dash.result && dash.result(); if (!res || !res.leave) return '';
+    const F = window.ecFmt, b = F.brandNow(), dp = F.depoNow(), s = sid || F.smId();
+    const L = res.leave.filter((g) => g.type === 'Lainnya' && (!from || g.date >= from) && (!to || g.date <= to) && (s ? g.sales_id === s : (b === 'All' || g.brand === b) && (!dp || g.depo === dp)));
+    if (!L.length) return '';
+    return 'Izin lainnya · ' + L.length + ' hari · hanya dealer yang tercantum dikeluarkan dari plan\n' + L.map((g) => fD(g.date) + '\t' + g.salesman + '\t' + (g.reason || '–').replace(/\s+/g, ' ').trim() + '\t' + (g.dealers_taken_out || 0)).join('\n');
+  };
+  // wrap "N lainnya" inside an element's text in a hoverable span
+  window.ecLvWrap = (el, t) => {
+    if (!el || !t) return; const m = el.textContent.match(/(\d[\d,]*) lainnya/); if (!m || m[1] === '0') return;
+    const i = el.textContent.indexOf(m[0]), txt = el.textContent, sp = document.createElement('span');
+    sp.className = 'lvtip'; sp.tabIndex = 0; sp.dataset.tip = t; sp.textContent = m[0];
+    el.replaceChildren(txt.slice(0, i), sp, txt.slice(i + m[0].length));
+  };
+  const range = () => { const v = (document.getElementById('day-pick') || {}).value || '', res = dash.result && dash.result();
+    if (v.startsWith('D:')) return [v.slice(2), v.slice(2)];
+    if (v.startsWith('W:') && res) { const w = (res.meta.weeks || []).find((x) => x.week === v.slice(2)); if (w) return [w.from, w.to]; }
+    return res ? [res.meta.latest_billing_date, res.meta.latest_billing_date] : ['', '']; };
+  const paint = () => {
+    const m = document.getElementById('lv-mtd'); if (m && !m.querySelector('.lvtip')) window.ecLvWrap(m, window.ecLvTip());
+    const d = document.getElementById('lv-day'); if (d && !d.querySelector('.lvtip')) { const [a, z] = range(); window.ecLvWrap(d, window.ecLvTip(a, z)); }
+    const pt = [...document.querySelectorAll('#pd-tiles .tile')].find((t) => t.querySelector('.lab') && t.querySelector('.lab').textContent === 'Cuti / izin');
+    if (pt && !pt.querySelector('.lvtip')) { const mo = (document.getElementById('pd-mon') || {}).value || ''; const c = pt.querySelector('.cmp'); window.ecLvWrap(c, window.ecLvTip(mo ? mo + '-01' : '', mo ? mo + '-31' : '')); }
+    // salesman tables: the leave cell of rows with a Lainnya day
+    [['#day-sales', true], ['#sales-table', false]].forEach(([sel, isDay]) => document.querySelectorAll(sel + ' tbody td').forEach((td) => {
+      if (td.dataset.tip || !/lainnya/.test(td.textContent)) return; const tr = td.closest('tr'), sid = tr && tr.dataset.sid; if (!sid) return;
+      const [a, z] = isDay ? range() : ['', '']; const t = window.ecLvTip(a, z, sid); if (t) { td.dataset.tip = t; td.classList.add('lvcell'); td.tabIndex = 0; } }));
+  };
+  let q = false; const sched = () => { if (q) return; q = true; requestAnimationFrame(() => { q = false; paint(); }); };
+  new MutationObserver(sched).observe(document.getElementById('main') || document.body, { childList: true, subtree: true, characterData: true });
+  dash.onData(sched);
+})();
+</script>
+<script>
+// note on Detail plan + Monitoring plan: duplicate plan rows (same salesman + dealer + date) removed automatically, details on hover
+(function () {
+  const fD = (iso) => d3.utcFormat('%a %-d %b')(new Date(iso + 'T00:00:00Z'));
+  const put = (hostId, mo) => {
+    const host = document.getElementById(hostId); if (!host) return;
+    const res = dash.result && dash.result(), D = res && res.meta && res.meta.plan_dupes;
+    const L = D ? D.list.filter((x) => !mo || x.date.slice(0, 7) === mo) : [];
+    host.hidden = !L.length; if (!L.length) { host.replaceChildren(); return; }
+    const sig = mo + '|' + L.length; if (host.dataset.sig === sig) return; host.dataset.sig = sig;
+    const sp = document.createElement('span'); sp.className = 'lvtip'; sp.tabIndex = 0; sp.textContent = L.length + ' baris plan ganda';
+    sp.dataset.cols = 'Tanggal|Salesman|BP Code|Dealer';
+    sp.dataset.tip = 'Plan ganda dihapus otomatis · salesman + dealer + tanggal sama dihitung 1 kali\n' + L.slice(0, 20).map((x) => fD(x.date) + '\t' + x.name + '\t' + x.dealer + '\t' + (x.dname || '–')).join('\n') + (L.length > 20 ? '\n…\t+' + (L.length - 20) + ' baris lain\t\t(lihat di Download Excel)' : '');
+    host.replaceChildren(sp, ' (salesman + dealer + tanggal sama) dihapus otomatis, dihitung 1 kali.');
+  };
+  const run = () => { const res = dash.result && dash.result(), def = (res && res.meta && res.meta.plan_month_default) || ''; put('pd-dupes', (document.getElementById('pd-mon') || {}).value || def); put('pw-dupes', (document.getElementById('pw-mpick') || {}).value || def); };
+  document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('.tab')) setTimeout(run, 300); });
+  dash.onData(() => requestAnimationFrame(run));
+  ['pd-mon', 'pw-mpick'].forEach((id) => { const el = document.getElementById(id); if (el) el.addEventListener('change', () => requestAnimationFrame(run)); });
+})();
+</script>
+<script>
+// month picker + month-to-month comparison; the loader of each version provides window.ecMonths = { list(), current(), select(key), result(key) }
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const lab = (k) => d3.utcFormat('%B %Y')(new Date(k + '-01T00:00:00Z'));
+  window.ecMonthLabel = lab;
+  window.ecFillMonths = () => {
+    const M = window.ecMonths; if (!M) return; const sel = $('month-pick'), keys = M.list();
+    const cur = M.current();
+    sel.replaceChildren(...keys.map((k, i) => new Option(lab(k) + (i === 0 ? ' (terbaru)' : ''), k)));
+    if (cur) sel.value = cur; $('month-filter-row').hidden = !keys.length;
+  };
+  window.ecFillMonths();
+  $('month-pick').addEventListener('change', (e) => { if (window.ecMonths) window.ecMonths.select(e.target.value); });
+  // comparison table (Bulan berjalan page)
+  const F = () => window.ecFmt;
+  // every month is cut to the same days: 1 to the last data day of the shortest month (e.g. 1–4 Dec vs 1–4 Nov)
+  const rowOfRange = (dd) => {
+    const f = F(), b = f.brandNow(), dp = f.depoNow(), sid = f.smId();
+    if (sid) { const xs = (dd.daily_salesman || []).filter((r) => r.sales_id === sid && (dp ? r.depo === dp || !r.split : !r.split)); return xs.find((r) => (dp ? r.split && r.depo === dp : !r.split)) || xs[0] || null; }
+    return (dd.daily_brand || []).find((r) => r.brand === b && (dp ? r.depo === dp : !r.depo)) || null;
+  };
+  const rowOf = (res) => {
+    const f = F(), b = f.brandNow(), dp = f.depoNow(), sid = f.smId();
+    if (sid) { const xs = (res.salesmen || []).filter((r) => r.sales_id === sid && (b === 'All' || r.brand === b)); return xs.find((r) => !r.split) || xs[0] || null; }
+    return (res.kpi || []).find((r) => r.brand === b && (dp ? r.depo === dp : !r.depo)) || null;
+  };
+  let busy = 0;
+  const draw = async () => {
+    const M = window.ecMonths, card = $('mcmp-card'); if (!M || !card) return;
+    const keys = M.list(); card.hidden = keys.length < 2; if (keys.length < 2) return;
+    const my = ++busy, rows = [], st = $('mcmp-state');
+    const metas = [];
+    for (const k of keys) { try { const r = await M.result(k); if (r) metas.push(r.meta); } catch (e) { /* skip */ } }
+    const lastDay = (iso) => +iso.slice(8, 10), D = Math.min(...metas.map((m) => lastDay(m.latest_billing_date)));
+    if (st) { st.textContent = 'Memuat…'; }
+    for (const k of keys.slice().reverse()) {
+      let res = null, row = null, from = null, to = null;
+      try {
+        res = await M.result(k);
+        if (res) {
+          const [y, m] = k.split('-').map(Number), dim = new Date(Date.UTC(y, m, 0)).getUTCDate(), dd0 = Math.min(D, dim, lastDay(res.meta.latest_billing_date));
+          from = k + '-01'; to = k + '-' + String(dd0).padStart(2, '0');
+          const det = M.detail ? await M.detail(k) : null;
+          if (det && window.ecRange) row = rowOfRange(window.ecRange(det, from, to, res.salesmen, to, res.leave, res.meta.depo_map));
+          else if (to === res.meta.latest_billing_date) row = rowOf(res);
+        }
+      } catch (e) { row = null; }
+      rows.push([k, res, row, from, to]);
+    }
+    if (my !== busy) return;
+    if (st) st.textContent = isFinite(D) ? 'Semua bulan dihitung tanggal 1–' + D + '.' : '';
+    const f = F(), int = f.int, pct = f.pct, tb = $('mcmp-table').tBodies[0], cur = M.current();
+    const out = []; let prev = null;
+    rows.forEach(([k, res, r, from, to]) => {
+      const tr = document.createElement('tr'); if (k === cur) tr.className = 'sel';
+      const td = (t, cls) => { const c = document.createElement('td'); if (t instanceof Node) c.append(t); else c.textContent = t; if (cls) c.className = cls; tr.append(c); return c; };
+      const p = res ? res.meta : null;
+      td(lab(k), 'l'); td(from ? d3.utcFormat('%-d')(new Date(from + 'T00:00:00Z')) + '–' + d3.utcFormat('%-d %b')(new Date(to + 'T00:00:00Z')) : '–', 'l');
+      const pc = (f2, cls) => { const v = r ? r[f2] : null; if (v == null) { td('–'); return; } const s = document.createElement('span'); s.textContent = pct(v); const c = td(s, cls ? cls(v) : '');
+        if (prev && prev[f2] != null) { const d = (v - prev[f2]) * 100, m = document.createElement('small'); m.className = 'dlt ' + (d > 0.05 ? 'up' : d < -0.05 ? 'dn' : ''); m.textContent = (d > 0 ? '+' : '') + d.toFixed(1) + ' pp'; c.append(m); } };
+      td(r ? int(r.planned) : '–'); pc('compliance', (v) => window.ecCompCls(v)); td(r && r.visits != null ? int(r.visits) : '–'); td(r && r.calls != null ? int(r.calls) : '–');
+      pc('ec_same_day_pct', (v) => f.tgtClass(v)); pc('ec_plan_pct'); pc('ec_off_pct'); td(r && r.call_tx != null ? int(r.call_tx) : '–');
+      td(r && r.sales_total != null ? f.rpM(r.sales_total) : '–'); pc('pct_sales_same_day_ec');
+      out.push(tr); prev = r;
+    });
+    tb.replaceChildren(...out.reverse());
+  };
+  window.ecDrawMonthCmp = draw;
+  dash.onData(() => requestAnimationFrame(draw));
+})();
+</script>
+<script>
+// Download buttons: every table, KPI group and chart card can be saved as an Excel file with what is shown (current month + filters)
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const F = () => window.ecFmt;
+  const clean = (t) => String(t || '').replace(/\s+/g, ' ').trim();
+  // turn a shown text into an Excel cell: numbers, percentages and rupiah become numbers
+  const cell = (raw) => {
+    const t = clean(raw);
+    if (!t || t === '–' || t === '—' || t === '-') return { v: '', s: 'txt' };
+    let m;
+    if ((m = t.match(/^(-?[\d,]+(?:\.\d+)?)\s?%$/))) return { v: parseFloat(m[1].replace(/,/g, '')) / 100, s: 'pct' };
+    if ((m = t.match(/^Rp\s?(-?[\d,]+(?:\.\d+)?)$/))) return { v: parseFloat(m[1].replace(/,/g, '')), s: 'rp' };
+    if (/^-?[\d,]+$/.test(t) && (t.length < 16)) return { v: parseInt(t.replace(/,/g, ''), 10), s: 'int' };
+    if (/^-?\d[\d,]*\.\d+$/.test(t)) return { v: parseFloat(t.replace(/,/g, '')), s: 'dec' };
+    return { v: t, s: 'txt' };
+  };
+  const tdText = (td) => { const c = td.cloneNode(true); c.querySelectorAll('small.dlt, .sr-only, button').forEach((x) => x.remove()); return c.textContent; };
+  const visible = (el) => el && getComputedStyle(el).display !== 'none' && !el.hidden;
+  const readTable = (tb) => {
+    const hdr = [...tb.querySelectorAll('thead th')].map((th) => ({ v: clean(th.textContent.replace(/[▲▼↑↓]/g, '')), s: 'hdr' }));
+    const rows = [...tb.querySelectorAll('tbody tr')].filter(visible).map((tr) => [...tr.children].map((td) => cell(tdText(td))));
+    return { hdr, rows };
+  };
+  const readTiles = (box) => {
+    const rows = [];
+    [...box.children].forEach((el) => {
+      if (el.classList.contains('tgroup')) { rows.push([{ v: clean(el.firstChild ? el.firstChild.textContent : el.textContent), s: 'sec' }]); return; }
+      if (!el.classList.contains('tile')) return;
+      const q = (s) => el.querySelector(s);
+      rows.push([{ v: clean(q('.lab') && q('.lab').textContent), s: 'txt' }, cell(q('.val') && q('.val').textContent), { v: clean([q('.cmp') && q('.cmp').textContent, q('.tgt') && q('.tgt').textContent].filter(Boolean).join(' · ')), s: 'txt' }]);
+    });
+    return { hdr: [{ v: 'KPI', s: 'hdr' }, { v: 'Nilai', s: 'hdr' }, { v: 'Keterangan', s: 'hdr' }], rows };
+  };
+  // chart cards: the numbers behind the chart for the selected brand
+  const CHART = {
+    'weekly-chart': ['weekly', [['week', 'Minggu', 'txt'], ['compliance', 'Kepatuhan plan', 'pct'], ['visit_call', 'Visit + Call', 'int'], ['visits', 'Visit', 'int'], ['calls', 'Call', 'int'], ['ec_same_day_pct', 'EC hari sama', 'pct'], ['ec_plan_pct', 'EC sesuai plan', 'pct'], ['ec_off_pct', 'EC luar plan', 'pct'], ['call_tx', 'Call trx', 'int'], ['ec_same_week_pct', 'EC minggu sama', 'pct'], ['sales_total', 'Sales (Rp)', 'rp'], ['pct_sales_same_day_ec', '% sales EC hari sama', 'pct']]],
+    'unplanned-chart': ['unplanned', [['type', 'Jenis kunjungan', 'txt'], ['visits', 'Visit', 'int'], ['visit_call', 'Visit + Call', 'int'], ['ec_same_day_pct', 'EC hari sama', 'pct'], ['ec_same_week_pct', 'EC minggu sama', 'pct']]],
+    'timing-chart': ['timing', [['billed', 'Billing', 'txt'], ['sales', 'Sales (Rp)', 'rp'], ['share', 'Porsi', 'pct']]]
+  };
+  const readChart = (id) => {
+    const [src, cols] = CHART[id], res = dash.result && dash.result(); const b = F().brandNow();
+    const data = ((res && res[src]) || []).filter((r) => r.brand === b && !r.depo).sort((x, y) => (x.order != null ? x.order - y.order : 0));
+    return { hdr: cols.map((c) => ({ v: c[1], s: 'hdr' })), rows: data.map((r) => cols.map(([k, , s]) => (r[k] == null ? { v: '', s: 'txt' } : { v: r[k], s }))) };
+  };
+  const context = () => {
+    const f = F(), res = dash.result && dash.result(), mp = $('month-pick'), out = [];
+    if (mp && mp.value && window.ecMonthLabel) out.push('Bulan: ' + window.ecMonthLabel(mp.value));
+    if (res && res.meta) out.push('Data ' + res.meta.period_start + ' s.d. ' + res.meta.latest_billing_date);
+    out.push('Brand: ' + (f.brandNow() === 'All' ? 'Semua' : f.brandNow()));
+    const dp = f.depoNow(); if (dp) out.push('Depo: ' + dp);
+    const sm = f.smName && f.smName(); if (f.smId()) out.push('Salesman: ' + (sm || f.smId()));
+    return out.join(' · ');
+  };
+  const safe = (t) => clean(t).replace(/[\\/?*\[\]:]/g, ' ').replace(/\s+/g, ' ').trim();
+  const hText = (h) => { const c = h.cloneNode(true); c.querySelectorAll('.dlbtn').forEach((x) => x.remove()); return clean(c.textContent); };
+  async function run(btn, title0, read, extra) {
+    const title = typeof title0 === 'function' ? title0() : title0;
+    if (btn.getAttribute('aria-busy') === 'true') return;
+    const label = btn.textContent; btn.setAttribute('aria-busy', 'true'); btn.textContent = 'Menyiapkan…';
+    try {
+      const { hdr, rows } = read();
+      const sub = [context(), extra && extra()].filter(Boolean).join(' · ');
+      const sheet = { name: safe(title).slice(0, 31) || 'Data', rows: [[{ v: title, s: 'title' }], [{ v: sub, s: 'sub' }], [], hdr, ...rows],
+        cols: hdr.map((h, i) => Math.min(48, Math.max(10, ...[h, ...rows.map((r) => r[i])].map((c) => String(c && c.v != null ? (c.s === 'rp' || c.s === 'int' ? Math.round(c.v).toLocaleString('en') : c.v) : '').length + 2)))) };
+      if (hdr.length > 1 && rows.length) sheet.autofilter = 'A4:' + String.fromCharCode(64 + Math.min(26, hdr.length)) + (4 + rows.length);
+      const bytes = await window.writeXlsx([sheet]);
+      const mp = $('month-pick'); const mo = mp && mp.value ? mp.value : '';
+      const name = ('EC ' + safe(title) + (mo ? ' ' + mo : '') + (F().brandNow() !== 'All' ? ' ' + F().brandNow() : '')).replace(/[·–—]/g, ' ').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') + '.xlsx';
+      await window.ecSave(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), name);
+      btn.textContent = 'Tersimpan ✓';
+    } catch (e) {
+      const c = e && e.code; btn.textContent = c === 'declined' ? label : 'Gagal';
+      btn.title = c === 'declined' ? '' : (e && e.message) || 'Download gagal';
+    } finally { setTimeout(() => { btn.textContent = label; btn.removeAttribute('aria-busy'); }, 1600); }
+  }
+  const mkBtn = (title, read, extra) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'dlbtn'; b.textContent = 'Download';
+    b.title = 'Download ke Excel'; b.setAttribute('aria-label', 'Download tabel ini ke Excel');
+    b.addEventListener('click', () => run(b, title, read, extra)); return b;
+  };
+  const headOf = (card) => card.querySelector(':scope > h2, :scope > .pg-head h2, h2');
+  // tables
+  document.querySelectorAll('.ec table[id]').forEach((tb) => {
+    const card = tb.closest('.card') || tb.closest('section'); if (!card) return; const h = headOf(card); if (!h) return;
+    const pager = { 'pd-table': 'pd-pager', 'fc-table': 'fc-pager' }[tb.id];
+    const read = () => (pager && window.ecPagers && window.ecPagers[pager] ? window.ecPagers[pager].all(() => readTable(tb)) : readTable(tb));
+    h.classList.add('dlhead'); h.append(mkBtn(() => hText(h), read));
+  });
+  // charts
+  Object.keys(CHART).forEach((id) => { const el = $(id); const card = el && el.closest('.card'); const h = card && headOf(card); if (!h) return; h.classList.add('dlhead'); h.append(mkBtn(() => hText(h), () => readChart(id))); });
+  // KPI groups
+  const pageTitle = (box) => { let el = box.parentElement; while (el && el !== document.body) { const h = el.querySelector(':scope h2.ph'); if (h) return hText(h); el = el.parentElement; } return 'Dashboard'; };
+  ['day-tiles', 'kpis', 'pw-tiles', 'pd-tiles', 'fc-tiles'].forEach((id) => {
+    const box = $(id); if (!box) return;
+    const title = () => 'KPI ' + pageTitle(box);
+    const real = document.createElement('button'); real.type = 'button'; real.className = 'dlbtn'; real.textContent = 'Download KPI'; real.setAttribute('aria-label', 'Download KPI ke Excel');
+    real.addEventListener('click', () => run(real, title(), () => readTiles(box)));
+    const g = box.querySelector(':scope > .tgroup');
+    if (g) { g.append(real); return; }
+    const row = document.createElement('div'); row.className = 'dlrow'; row.append(real);
+    box.parentNode.insertBefore(row, box);
+  });
+})();
+</script>
 </body>
 </html>
