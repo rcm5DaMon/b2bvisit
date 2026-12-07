@@ -450,6 +450,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
   <div class="card" id="target-card">
     <h2>Target vs aktual per dealer</h2>
     <p class="note">Dealer bertarget (sheet Target). Aktual = billing no tax sejak tanggal 1. Kurang = target − aktual. <span class="bname">Semua brand</span>.</p>
+    <p class="note warn" id="target-yearfix" hidden></p>
     <div class="tsum" id="target-sum"></div>
     <div class="filters" id="target-filter" role="group" aria-label="Filter dealer bertarget">
       <button class="chip" type="button" data-tf="below">Di bawah target</button><button class="chip" type="button" data-tf="none">Belum belanja</button><button class="chip" type="button" data-tf="met">Tercapai</button><button class="chip" type="button" data-tf="all">Semua dealer</button>
@@ -479,6 +480,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
       <p class="note" id="pw-count"></p>
       <p class="note" id="pw-adj" hidden></p>
       <p class="note" id="pw-dupes" hidden></p>
+      <p class="note" id="pw-start" hidden></p>
       <p class="note" id="pw-ex" hidden></p>
       <p class="note" id="pw-cal-hol" hidden></p>
       <p class="note" id="pw-none" hidden>Belum ada data. Upload ulang file Billing.</p>
@@ -488,6 +490,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
     <div class="pg-head"><h2 class="ph">Detail plan · <span id="pd-month">—</span></h2><div class="pw-mrow"><label for="pd-mon">Bulan</label> <select id="pd-mon"></select></div></div>
     <p class="sub">Termasuk penyesuaian (Adjustment Data Sales) · kunjungan terakhir <span id="pd-cut">—</span>.</p>
     <p class="note" id="pd-dupes" hidden></p>
+    <p class="note" id="pd-start" hidden></p>
     <div class="pd-filters">
       <label>Dealer <input type="search" id="pd-dealer" class="smsel dsel" list="pd-dealer-list" placeholder="Semua dealer" aria-label="Dealer" autocomplete="off"><datalist id="pd-dealer-list"></datalist></label>
       <label>Minggu <select id="pd-wk" class="smsel"><option value="">Semua</option></select></label>
@@ -780,6 +783,15 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
     const freqOf = (sid, bp) => (fqSB.has(sid + '|' + bp) ? mode(fqSB.get(sid + '|' + bp)) : fqB.has(bp) ? mode(fqB.get(bp)) : '');
     const adjusted = adjustPlan(input.plan || [], input.adjust);
     // duplicate plan rows: the same Sales ID + BP Code + PJP Date counts once (first row kept)
+    // new salesmen: plans before their first active day are not counted anywhere (page list EC_SALES_START)
+    const startEx = [], startInfo = [];
+    (input.sales_start || []).forEach((x) => {
+      const sid = str(x.sales_id), m = String(x.from || '').match(/^(\d{4})-(\d{2})-(\d{2})/); if (!sid || !m) return;
+      const sd = Math.round(Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5) + 25569; let n = 0;
+      adjusted.plan = adjusted.plan.filter((r) => { if (str(r['Sales ID']) === sid && day(r['PJP Date']) > 0 && day(r['PJP Date']) < sd) { n++; return false; } return true; });
+      startEx.push({ sales_id: sid, from: iso(sd - 62), to: iso(sd - 1), reason: (x.name || sid) + ' baru aktif mulai ' + iso(sd) });
+      startInfo.push({ sales_id: sid, name: x.name || '', from: iso(sd), plans_removed: n, reason: x.reason || '' });
+    });
     const planDupes = [];
     { const seen = new Set();
       adjusted.plan = adjusted.plan.filter((r) => { const d = day(r['PJP Date']); if (!(d > 0)) return true;
@@ -1047,7 +1059,10 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
       const tm = checkColumns(input.target, need, 'Target'); if (tm.length) throw new Error(tm.join(' '));
       const monthOf = (s) => { const d = new Date(Math.round((s - 25569) * 864e5)); return d.getUTCFullYear() * 12 + d.getUTCMonth(); };
       const mNow = monthOf(m0);
-      const Tg = input.target.filter((r) => num(r['GRAND TOTAL']) > 0 && (!num(r['Date']) || monthOf(day(r['Date'])) === mNow)).map((r) => ({
+      // rows of the month being processed; the year is not checked, so a typo like 2023-12-01 in a December sheet still counts
+      let tgYearFix = 0;
+      const Tg = input.target.filter((r) => { if (!(num(r['GRAND TOTAL']) > 0)) return false; const dd = day(r['Date']); if (!dd) return true; const mo = monthOf(dd);
+        if (mo === mNow) return true; if (mo % 12 === mNow % 12) { tgYearFix++; return true; } return false; }).map((r) => ({
         sid: str(r['UNIQ SC']), sname: str(r['SC NAME']), dealer: str(r['BP']), dname: str(r['Dealer Name']), brand: titleCase(str(r['Brand'])), target: num(r['GRAND TOTAL']), tdp: dpClean(r['DEPO'])
       }));
       const bought = new Set(S2.filter((b) => b.net > 0).map((b) => b.sid + '|' + b.dealer));
@@ -1072,7 +1087,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
       const tb = ['All', ...BRANDS].map((br) => { const a = sub(all, (x) => x.brand, br), o = sub(target_open, (x) => x.brand, br);
         const ad = sub(target_dealers, (x) => x.brand, br), ac = sum(ad, (x) => x.actual);
         return { brand: br, dealers: a.length, target: sum(a, (x) => x.target), actual: ac, achievement: ratio(ac, sum(a, (x) => x.target)), below_target: ad.filter((x) => x.actual < x.target).length, open_dealers: o.length, open_target: sum(o, (x) => x.target), open_not_visited: o.filter((x) => !x.visit_call).length }; });
-      target_meta = { has_target: true, rows: Tg.length, by_brand: tb };
+      target_meta = { has_target: true, rows: Tg.length, by_brand: tb, year_fixed: tgYearFix };
     }
     // ---- latest billing day
     const L = cutoff, Lv = V.filter((v) => v.d === L), Lp = P.filter((p) => p.d === L), Ls = S2.filter((s) => s.d === L);
@@ -1197,7 +1212,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
     // and from an optional sheet "Pengecualian Plan" (Sales ID, Dari, Sampai, Alasan); leave/sick days are separate
     const exDay = (v) => { if (typeof v === 'string') { let m = v.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return Math.round(Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5) + 25569; m = v.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); if (m) return Math.round(Date.UTC(+m[3], +m[1] - 1, +m[2]) / 864e5) + 25569; return 0; } return day(v); };
     const exMap = new Map(), exList = [];
-    (input.exempt || []).forEach((r) => {
+    [...(input.exempt || []), ...startEx].forEach((r) => {
       const sid = str(r.sales_id || r['Sales ID'] || r['UNIQ SC']), a = exDay(r.from || r['Dari']), z = exDay(r.to || r['Sampai']) || a, why = str(r.reason || r['Alasan']);
       if (!/^ID\d+/.test(sid) || !(a > 0) || z < a) return;
       for (let d = a; d <= z; d++) exMap.set(sid + '|' + d, why);
@@ -1272,6 +1287,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
     meta.depo_map = Object.fromEntries(depoMap); meta.depo_multi = Object.fromEntries([...depoSet].filter(([, s]) => s.size > 1).map(([k]) => [k, deposOf(k)]));
     meta.leave = { has_sheet: !!(input.adjust && input.adjust.length), days: leaveIn.length, after_cutoff: leaveAfter, plans_excluded: plansOnLeave };
     meta.plan_adjust = adjusted.info;
+    meta.sales_start = startInfo;
     meta.plan_dupes = { count: planDupes.length, list: planDupes.map((x) => ({ ...x, date: iso(x.d), name: x.name || names.get(x.sales_id) || x.sales_id })) };
     // ---- visits vs dealer visit frequency (F1 = 1x a month, F2 = 2x, F4 = 4x, F8 = 8x, F12 = 12x), per salesman + dealer + month
     // plans = plan rows that count (not on leave days, not taken out); visits = days with a Visit or Call to that dealer;
@@ -2765,6 +2781,10 @@ window.ecPager = function (hostId, scrollSel, st, redraw) {
   const EC_PLAN_HIDE = [
     { sales_id: 'ID0337262', name: 'Bagas Dewantoro Adhi', reason: 'proses resign' }
   ];
+  // ---- new salesmen: plans before this date are not counted (KPI, Detail plan, Monitoring plan)
+  const EC_SALES_START = [
+    { sales_id: 'ID0352220', name: 'Irfan Fauzi', from: '2026-12-05', reason: 'salesman baru' }
+  ];
   const EC_PLAN_EXEMPT = [
     { sales_id: 'ID0074609', from: '2026-11-03', to: '2026-11-05', reason: 'Khaedarusman pindah brand Xiaomi → Apple' },
     { sales_id: 'ID0337262', from: '2026-11-02', to: '2026-11-03', reason: 'Bagas Dewantoro Adhi baru aktif 4 Nov' }
@@ -2787,7 +2807,7 @@ window.ecPager = function (hostId, scrollSel, st, redraw) {
       const mi = lastT ? new Date(Math.round((lastT - 25569) * 864e5)).getUTCMonth() : -1;
       const MN = [['januari', 'january', 'jan'], ['februari', 'february', 'feb'], ['maret', 'march', 'mar'], ['april', 'apr'], ['mei', 'may'], ['juni', 'june', 'jun'], ['juli', 'july', 'jul'], ['agustus', 'august', 'agu', 'aug'], ['september', 'sep'], ['oktober', 'october', 'okt', 'oct'], ['november', 'nov'], ['desember', 'december', 'des', 'dec']];
       const tSheet = (mi >= 0 && all(WANT.target).find((n) => MN[mi].some((w) => new RegExp('\\b' + w + '\\b', 'i').test(n)))) || pick(WANT.target);
-      const full = window.ecCompute({ plan: wb.rows[pick(WANT.plan)], track: wb.rows[pick(WANT.track)], bill: all(WANT.bill).flatMap((n) => wb.rows[n]), target: tSheet ? wb.rows[tSheet] : null, adjust: pick(WANT.adjust) ? wb.rows[pick(WANT.adjust)] : null, exempt: [...EC_PLAN_EXEMPT, ...(pick(WANT.exempt) ? wb.rows[pick(WANT.exempt)] : [])], plan_hide: EC_PLAN_HIDE, holidays: [...EC_HOLIDAYS, ...(pick(WANT.holidays) ? wb.rows[pick(WANT.holidays)] : [])] }, { detail: true });
+      const full = window.ecCompute({ plan: wb.rows[pick(WANT.plan)], track: wb.rows[pick(WANT.track)], bill: all(WANT.bill).flatMap((n) => wb.rows[n]), target: tSheet ? wb.rows[tSheet] : null, adjust: pick(WANT.adjust) ? wb.rows[pick(WANT.adjust)] : null, exempt: [...EC_PLAN_EXEMPT, ...(pick(WANT.exempt) ? wb.rows[pick(WANT.exempt)] : [])], plan_hide: EC_PLAN_HIDE, sales_start: EC_SALES_START, holidays: [...EC_HOLIDAYS, ...(pick(WANT.holidays) ? wb.rows[pick(WANT.holidays)] : [])] }, { detail: true });
       const { detail, ...result } = full;
       const doc = { file_name: file.name, uploaded_at: new Date().toISOString() };
       const key = result.meta.period_start.slice(0, 7);
@@ -3127,6 +3147,25 @@ document.addEventListener('click',function(e){var t=e.target.closest&&e.target.c
     const row = document.createElement('div'); row.className = 'dlrow'; row.append(real);
     box.parentNode.insertBefore(row, box);
   });
+})();
+</script>
+<script>
+// target sheet note: rows whose date had another year (e.g. 2023-12-01 in a December sheet) are counted for this month
+(function () {
+  const run = () => { const res = dash.result && dash.result(), el = document.getElementById('target-yearfix'); if (!el) return;
+    const n = res && res.meta && res.meta.target && res.meta.target.year_fixed; el.hidden = !n;
+    if (n) el.textContent = window.ecFmt.int(n) + ' baris di sheet Target bertanggal tahun lain (mis. 2023) — tetap dihitung sebagai target bulan ini. Mohon perbaiki kolom Date di file.'; };
+  dash.onData(() => requestAnimationFrame(run));
+})();
+</script>
+<script>
+// note on Detail plan + Monitoring plan: new salesmen counted from their first active day
+(function () {
+  const put = (id) => { const el = document.getElementById(id); if (!el) return; const res = dash.result && dash.result(), L = (res && res.meta && res.meta.sales_start) || [];
+    el.hidden = !L.length; if (!L.length) return;
+    const fD = (iso) => d3.utcFormat('%-d %b %Y')(new Date(iso + 'T00:00:00Z'));
+    el.textContent = 'Salesman baru: ' + L.map((x) => (x.name || x.sales_id) + ' dihitung mulai ' + fD(x.from) + (x.plans_removed ? ' (' + window.ecFmt.int(x.plans_removed) + ' plan sebelumnya tidak dihitung)' : '')).join('; ') + '.'; };
+  dash.onData(() => requestAnimationFrame(() => { put('pd-start'); put('pw-start'); }));
 })();
 </script>
 </body>
