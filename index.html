@@ -450,7 +450,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
   </div>
   <div class="card" id="vt-card">
     <h2>Durasi visit &amp; lead time per dealer</h2>
-    <p class="note">Durasi = Tgl. Kunjungan s.d. Tgl. Selesai Kunjungan (hanya Visit; &gt; 4 jam tidak dihitung). Lead time = selesai visit sebelumnya → mulai visit ke dealer ini, salesman yang sama di hari yang sama. Klik judul kolom untuk mengurutkan.</p>
+    <p class="note">Durasi = Tgl. Kunjungan s.d. Tgl. Selesai Kunjungan (hanya Visit; &gt; 4 jam tidak dihitung). Lead time = mulai visit ke dealer ini − (mulai visit sebelumnya + Durasi Kunjungan), salesman yang sama di hari yang sama. Klik judul kolom untuk mengurutkan.</p>
     <p class="note warn" id="vt-none" hidden>Data ini belum ada untuk bulan ini. Upload ulang file billing bulan ini untuk menghitungnya.</p>
     <div class="tblbar"><input class="search" id="vt-search" type="search" placeholder="Cari salesman, dealer, BP code" aria-label="Cari salesman atau dealer"></div>
     <div class="scroll tscroll"><table id="vt-table"><thead><tr><th class="l" data-k="salesman">Salesman</th><th class="l" data-k="brand">Brand</th><th class="l" data-k="depo">Depo</th><th class="l" data-k="dealer_name">Dealer</th><th data-k="visits">Visit</th><th data-k="avg_dur">Rata-rata durasi</th><th data-k="med_dur">Median</th><th data-k="min_dur">Tercepat</th><th data-k="max_dur">Terlama</th><th data-k="tot_dur_h">Total (jam)</th><th data-k="avg_lead">Rata-rata lead time</th></tr></thead><tbody></tbody></table></div>
@@ -869,9 +869,9 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
     });
     P.forEach((p) => { p.key = p.d + p.sid + p.dealer; p.w = week(p.d); });
     T.forEach((t) => { t.w = week(t.d); t.wk = t.w + t.sid + t.dealer; });
-    // lead time: minutes from the end of a salesman's previous Visit to the start of this Visit, same day (0–240 min; overlaps and long breaks left out)
+    // lead time: minutes from the end of a salesman's previous Visit (Tgl. Kunjungan + Durasi Kunjungan; Tgl. Selesai Kunjungan only when Durasi is empty) to the start of this Visit, same day (0–240 min; overlaps and long breaks left out)
     { const byK = new Map(); T.forEach((t) => { if (t.act !== 'Visit') return; const k = t.sid + '|' + t.d; if (!byK.has(k)) byK.set(k, []); byK.get(k).push(t); });
-      byK.forEach((xs) => { xs.sort((a, b) => a.t - b.t); for (let i = 1; i < xs.length; i++) { const pv = xs[i - 1]; if (!(pv.te > 0)) continue; const m = (xs[i].t - pv.te) * 1440; if (m >= 0 && m <= 240) xs[i].lead = Math.round(m * 10) / 10; } }); }
+      byK.forEach((xs) => { xs.sort((a, b) => a.t - b.t); for (let i = 1; i < xs.length; i++) { const pv = xs[i - 1], pe = pv.dur > 0 ? pv.t + pv.dur : pv.te > 0 ? pv.te : 0; if (!(pe > 0)) continue; const m = (xs[i].t - pe) * 1440; if (m >= 0 && m <= 240) xs[i].lead = Math.round(m * 10) / 10; } }); }
     B.forEach((b) => { b.key = b.d + b.sid + b.dealer; b.w = week(b.d); b.wk = b.w + b.sid + b.dealer; });
 
     // ---- salesman name + brand
@@ -1875,7 +1875,7 @@ window.dash = (function () {
     ['pct_sales_same_day_ec', '% sales dari EC', ['Sales EC ÷ total sales']],
     ['g', 'Waktu kunjungan · hanya Visit'],
     ['vis_dur_avg', 'Rata-rata durasi visit', ['dari ', ['vis_dur_n'], ' visit · > 4 jam tidak dihitung']],
-    ['lead_avg', 'Rata-rata lead time', ['Selesai visit → mulai visit berikutnya · ', ['lead_n'], ' jeda']],
+    ['lead_avg', 'Rata-rata lead time', ['Mulai + Durasi Kunjungan → mulai visit berikutnya · ', ['lead_n'], ' jeda']],
     ['g', 'Call dengan transaksi · tidak dihitung EC'],
     ['call_tx', 'Call dengan transaksi', ['dari ', ['calls'], ' call ada billing hari itu']],
     ['sales_call_tx', 'Sales dari call', ['Billing di hari call ke dealer itu']]
@@ -2168,7 +2168,7 @@ window.dash = (function () {
     ['pct_sales_same_day_ec', '% sales dari EC', 'pct', ['Bulan berjalan: ', ['k', 'pct_sales_same_day_ec']]],
     ['g', 'Waktu kunjungan · hanya Visit'],
     ['vis_dur_avg', 'Rata-rata durasi visit', 'min', ['dari ', ['vis_dur_n', 'int'], ' visit · bulan: ', ['k', 'vis_dur_avg']]],
-    ['lead_avg', 'Rata-rata lead time', 'min', ['Selesai visit → mulai berikutnya · bulan: ', ['k', 'lead_avg']]],
+    ['lead_avg', 'Rata-rata lead time', 'min', ['Mulai + Durasi Kunjungan → visit berikutnya · bulan: ', ['k', 'lead_avg']]],
     ['g', 'Call dengan transaksi · tidak dihitung EC'],
     ['call_tx', 'Call dengan transaksi', 'int', ['dari ', ['calls', 'int'], ' call ada billing hari itu']],
     ['sales_call_tx', 'Sales dari call', 'rp', ['Billing di hari call ke dealer itu']]
