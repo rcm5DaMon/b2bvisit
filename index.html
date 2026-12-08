@@ -445,15 +445,15 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
     <p class="note">Klik kolom untuk mengurutkan. <span class="bname">Semua brand</span>.</p>
     <input class="search" id="sales-search" type="search" placeholder="Cari salesman" aria-label="Cari salesman">
     <div class="scroll"><table id="sales-table" data-source="salesmen" data-row-key="sales_id">
-      <thead><tr><th data-field="salesman" class="l" data-k="salesman">Salesman</th><th data-field="brand" class="l" data-k="brand">Brand</th><th data-field="depo" class="l" data-k="depo">Depo</th><th data-field="planned" data-k="planned">Plan</th><th data-field="compliance" data-k="compliance">Kepatuhan</th><th data-field="executed" data-k="executed">Terlaksana</th><th data-field="extra" data-k="extra">Check-in tambahan</th><th data-field="unplanned" data-k="unplanned">Di luar plan</th><th data-field="visits" data-k="visits">Visit</th><th data-field="calls" data-k="calls">Call</th><th data-field="off_days" data-k="off_days">Cuti/sakit (hari)</th><th data-field="ec_same_day_pct" data-k="ec_same_day_pct">EC hari sama</th><th data-field="ec_plan_pct" data-k="ec_plan_pct">EC sesuai plan</th><th data-field="ec_off_pct" data-k="ec_off_pct">EC luar plan</th><th data-field="call_tx" data-k="call_tx">Call trx</th><th data-field="vis_dur_avg" data-k="vis_dur_avg">Durasi visit</th><th data-field="lead_avg" data-k="lead_avg">Lead time</th><th data-field="ec_same_week_pct" data-k="ec_same_week_pct">EC minggu sama</th><th data-field="sales_total" data-k="sales_total">Sales (Rp)</th><th data-field="pct_sales_same_day_ec" data-k="pct_sales_same_day_ec">% sales EC hari sama</th></tr></thead>
+      <thead><tr><th data-field="salesman" class="l" data-k="salesman">Salesman</th><th data-field="brand" class="l" data-k="brand">Brand</th><th data-field="depo" class="l" data-k="depo">Depo</th><th data-field="planned" data-k="planned">Plan</th><th data-field="compliance" data-k="compliance">Kepatuhan</th><th data-field="executed" data-k="executed">Terlaksana</th><th data-field="extra" data-k="extra">Check-in tambahan</th><th data-field="unplanned" data-k="unplanned">Di luar plan</th><th data-field="visits" data-k="visits">Visit</th><th data-field="calls" data-k="calls">Call</th><th data-field="off_days" data-k="off_days">Cuti/sakit (hari)</th><th data-field="ec_same_day_pct" data-k="ec_same_day_pct">EC hari sama</th><th data-field="ec_plan_pct" data-k="ec_plan_pct">EC sesuai plan</th><th data-field="ec_off_pct" data-k="ec_off_pct">EC luar plan</th><th data-field="call_tx" data-k="call_tx">Call trx</th><th data-field="vis_dur_avg" data-k="vis_dur_avg">Durasi visit</th><th data-field="lead_avg" data-k="lead_avg">Travel time</th><th data-field="ec_same_week_pct" data-k="ec_same_week_pct">EC minggu sama</th><th data-field="sales_total" data-k="sales_total">Sales (Rp)</th><th data-field="pct_sales_same_day_ec" data-k="pct_sales_same_day_ec">% sales EC hari sama</th></tr></thead>
       <tbody></tbody></table></div>
   </div>
   <div class="card" id="vt-card">
-    <h2>Durasi visit &amp; lead time per dealer</h2>
-    <p class="note">Durasi = Tgl. Kunjungan s.d. Tgl. Selesai Kunjungan (hanya Visit; &gt; 4 jam tidak dihitung). Lead time = mulai visit ke dealer ini − (mulai visit sebelumnya + Durasi Kunjungan), salesman yang sama di hari yang sama. Klik judul kolom untuk mengurutkan.</p>
+    <h2>Durasi visit &amp; travel time per dealer</h2>
+    <p class="note">Durasi = Tgl. Kunjungan s.d. Tgl. Selesai Kunjungan (hanya Visit; &gt; 4 jam tidak dihitung). Travel time = mulai visit ke dealer ini − (mulai visit sebelumnya + Durasi Kunjungan), salesman yang sama di hari yang sama. Klik judul kolom untuk mengurutkan.</p>
     <p class="note warn" id="vt-none" hidden>Data ini belum ada untuk bulan ini. Upload ulang file billing bulan ini untuk menghitungnya.</p>
     <div class="tblbar"><input class="search" id="vt-search" type="search" placeholder="Cari salesman, dealer, BP code" aria-label="Cari salesman atau dealer"></div>
-    <div class="scroll tscroll"><table id="vt-table"><thead><tr><th class="l" data-k="salesman">Salesman</th><th class="l" data-k="brand">Brand</th><th class="l" data-k="depo">Depo</th><th class="l" data-k="dealer_name">Dealer</th><th data-k="visits">Visit</th><th data-k="avg_dur">Rata-rata durasi</th><th data-k="med_dur">Median</th><th data-k="min_dur">Tercepat</th><th data-k="max_dur">Terlama</th><th data-k="tot_dur_h">Total (jam)</th><th data-k="avg_lead">Rata-rata lead time</th></tr></thead><tbody></tbody></table></div>
+    <div class="scroll tscroll"><table id="vt-table"><thead><tr><th class="l" data-k="salesman">Salesman</th><th class="l" data-k="brand">Brand</th><th class="l" data-k="depo">Depo</th><th class="l" data-k="dealer_name">Dealer</th><th data-k="visits">Visit</th><th data-k="avg_dur">Rata-rata durasi</th><th data-k="med_dur">Median</th><th data-k="min_dur">Tercepat</th><th data-k="max_dur">Terlama</th><th data-k="tot_dur_h">Total (jam)</th><th data-k="avg_lead">Rata-rata travel time</th></tr></thead><tbody></tbody></table></div>
     <div class="pager pfoot" id="vt-pager"></div>
   </div>
 
@@ -1873,9 +1873,9 @@ window.dash = (function () {
     ['ec_off_pct', 'EC di luar plan', [['ec_off'], ' dari ', ['off_visits'], ' visit di luar plan']],
     ['sales_same_day_ec', 'Sales dari EC', ['dari total sales Rp ', ['sales_total']]],
     ['pct_sales_same_day_ec', '% sales dari EC', ['Sales EC ÷ total sales']],
-    ['g', 'Waktu kunjungan · hanya Visit'],
+    ['g', 'Durasi visit & travel time · hanya Visit'],
     ['vis_dur_avg', 'Rata-rata durasi visit', ['dari ', ['vis_dur_n'], ' visit · > 4 jam tidak dihitung']],
-    ['lead_avg', 'Rata-rata lead time', ['Mulai + Durasi Kunjungan → mulai visit berikutnya · ', ['lead_n'], ' jeda']],
+    ['lead_avg', 'Rata-rata travel time', ['Mulai + Durasi Kunjungan → mulai visit berikutnya · ', ['lead_n'], ' jeda']],
     ['g', 'Call dengan transaksi · tidak dihitung EC'],
     ['call_tx', 'Call dengan transaksi', ['dari ', ['calls'], ' call ada billing hari itu']],
     ['sales_call_tx', 'Sales dari call', ['Billing di hari call ke dealer itu']]
@@ -2166,9 +2166,9 @@ window.dash = (function () {
     ['ec_off_pct', 'EC di luar plan', 'pct', [['ec_off', 'int'], ' dari ', ['off_visits', 'int'], ' visit · bulan: ', ['k', 'ec_off_pct']]],
     ['sales_same_day_ec', 'Sales dari EC', 'rp', ['dari total sales ', ['sales_total', 'rp']]],
     ['pct_sales_same_day_ec', '% sales dari EC', 'pct', ['Bulan berjalan: ', ['k', 'pct_sales_same_day_ec']]],
-    ['g', 'Waktu kunjungan · hanya Visit'],
+    ['g', 'Durasi visit & travel time · hanya Visit'],
     ['vis_dur_avg', 'Rata-rata durasi visit', 'min', ['dari ', ['vis_dur_n', 'int'], ' visit · bulan: ', ['k', 'vis_dur_avg']]],
-    ['lead_avg', 'Rata-rata lead time', 'min', ['Mulai + Durasi Kunjungan → visit berikutnya · bulan: ', ['k', 'lead_avg']]],
+    ['lead_avg', 'Rata-rata travel time', 'min', ['Mulai + Durasi Kunjungan → visit berikutnya · bulan: ', ['k', 'lead_avg']]],
     ['g', 'Call dengan transaksi · tidak dihitung EC'],
     ['call_tx', 'Call dengan transaksi', 'int', ['dari ', ['calls', 'int'], ' call ada billing hari itu']],
     ['sales_call_tx', 'Sales dari call', 'rp', ['Billing di hari call ke dealer itu']]
