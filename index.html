@@ -453,7 +453,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
     <p class="note">Durasi = Tgl. Kunjungan s.d. Tgl. Selesai Kunjungan (hanya Visit; &gt; 4 jam tidak dihitung). Travel time = mulai visit ke dealer ini − (mulai visit sebelumnya + Durasi Kunjungan), salesman yang sama di hari yang sama. Klik judul kolom untuk mengurutkan.</p>
     <p class="note warn" id="vt-none" hidden>Data ini belum ada untuk bulan ini. Upload ulang file billing bulan ini untuk menghitungnya.</p>
     <div class="tblbar"><input class="search" id="vt-search" type="search" placeholder="Cari salesman, dealer, BP code" aria-label="Cari salesman atau dealer"></div>
-    <div class="scroll tscroll"><table id="vt-table"><thead><tr><th class="l" data-k="salesman">Salesman</th><th class="l" data-k="brand">Brand</th><th class="l" data-k="depo">Depo</th><th class="l" data-k="dealer_name">Dealer</th><th data-k="visits">Visit</th><th data-k="avg_dur">Rata-rata durasi</th><th data-k="med_dur">Median</th><th data-k="min_dur">Tercepat</th><th data-k="max_dur">Terlama</th><th data-k="tot_dur_h">Total (jam)</th><th data-k="avg_lead">Rata-rata travel time</th></tr></thead><tbody></tbody></table></div>
+    <div class="scroll tscroll"><table id="vt-table"><thead><tr><th class="l" data-k="salesman">Salesman</th><th class="l" data-k="brand">Brand</th><th class="l" data-k="depo">Depo</th><th class="l" data-k="dealer_name">Dealer</th><th data-k="visits">Visit</th><th data-k="avg_dur">Rata-rata durasi</th><th data-k="med_dur">Median</th><th data-k="min_dur">Tercepat</th><th data-k="max_dur">Terlama</th><th data-k="tot_dur_h">Total (jam)</th><th data-k="avg_lead">Rata-rata travel time</th><th data-k="min_lead">Travel tercepat</th><th data-k="max_lead">Travel terlama</th></tr></thead><tbody></tbody></table></div>
     <div class="pager pfoot" id="vt-pager"></div>
   </div>
 
@@ -658,8 +658,15 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
   // Effective call counts Visits only; a Call with same-day billing is reported separately (call_tx)
   const isVis = (x) => x.act === 'Visit';
   // visit time: average duration of Visits (max 240 min) and average lead time between Visits
-  const vtX = (a) => { let ds = 0, dn = 0, ls = 0, ln = 0; a.forEach((x) => { if (x.act !== 'Visit') return; if (x.dm != null && x.dm > 0 && x.dm <= 240) { ds += x.dm; dn++; } if (x.lead != null) { ls += x.lead; ln++; } });
-    return { vis_dur_avg: dn ? Math.round(ds / dn * 10) / 10 : null, vis_dur_n: dn, lead_avg: ln ? Math.round(ls / ln * 10) / 10 : null, lead_n: ln }; };
+  const vtX = (a) => { let ds = 0, dn = 0, ls = 0, ln = 0, vmin = null, vmax = null, lmin = null, lmax = null;
+    const who = (x, m) => ({ m, s: x.name || x.sid, dl: x.dname || x.dealer, d: x.d });
+    a.forEach((x) => { if (x.act !== 'Visit') return;
+      if (x.dm != null && x.dm > 0 && x.dm <= 240) { ds += x.dm; dn++; if (!vmin || x.dm < vmin.m) vmin = who(x, x.dm); if (!vmax || x.dm > vmax.m) vmax = who(x, x.dm); }
+      if (x.lead != null) { ls += x.lead; ln++; if (!lmin || x.lead < lmin.m) lmin = who(x, x.lead); if (!lmax || x.lead > lmax.m) lmax = who(x, x.lead); } });
+    const r1 = (m) => Math.round(m * 10) / 10;
+    return { vis_dur_avg: dn ? r1(ds / dn) : null, vis_dur_n: dn, lead_avg: ln ? r1(ls / ln) : null, lead_n: ln,
+      vis_dur_min: vmin ? r1(vmin.m) : null, vis_dur_max: vmax ? r1(vmax.m) : null, lead_min: lmin ? r1(lmin.m) : null, lead_max: lmax ? r1(lmax.m) : null,
+      vt_ext: { vmin, vmax, lmin, lmax } }; };
   const isPl = (x) => x.planned === true || x.plan === 'Planned';
   // EC base: Visits, leaving out extra check-ins (2nd+ at the same dealer that day) unless that dealer was billed that day
   const isEcB = (x) => isVis(x) && !(x.extra && !(x.sd > 0));
@@ -736,7 +743,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
   root.ecLeaveFill = leaveFill;
 
   // ---- plan adjustments (sheet "Adjustment Data Sales"), applied to Plan Visit before anything is counted
-  // REPLACEMENT: on Effective Date the salesman's plan at Old BP Code becomes New BP Code / New Dealer
+  // REPLACEMENT: on Effective Date the salesman's plan at Old BP Code becomes New BP Code / New Dealer (ignored when Old BP Code is not planned that day)
   // ADDITIONAL:  a plan at New BP Code / New Dealer is added on Effective Date (skipped if already planned)
   const adjDay = (v) => { if (typeof v === 'string') { const m = v.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); if (m) return Math.round(Date.UTC(+m[3], +m[1] - 1, +m[2]) / 864e5) + 25569; } return day(v); };
   // adjustment Timestamp: Excel date-time number, or text such as "11/16/2026" / "11/16/2026 14:05"
@@ -778,8 +785,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
           if (has) { drop.add(hit[0]); rec.result = 'old plan removed (new dealer already planned)'; }
           else { const i = hit[0]; rows[i] = { ...rows[i], 'BP Code': nbp, 'Dealer': ndl || rows[i]['Dealer'], 'Source': 'REPLACEMENT', _adj: 'REPLACEMENT', _note: 'BP ' + obp + ' → ' + nbp + (note ? ' | ' + note : '') }; const k = k3(sid, d, nbp); idx.set(k, [...(idx.get(k) || []), i]); rec.result = 'replaced'; }
           info.replaced++;
-        } else if (!has) { rows.push(base); idx.set(k3(sid, d, nbp), [rows.length - 1]); info.replace_not_found++; rec.result = 'old plan not found, new dealer added'; }
-        else { info.skipped_dup++; rec.result = 'already planned'; }
+        } else { info.replace_not_found++; rec.result = 'old plan not found, ignored'; } // the old dealer was not planned that day: nothing to replace, so no plan is added
       } else if (has) { info.skipped_dup++; rec.result = 'already planned'; }
       else { rows.push(base); idx.set(k3(sid, d, nbp), [rows.length - 1]); info.added++; rec.result = 'added'; }
       info.list.push(rec);
@@ -893,13 +899,20 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
     input.plan.forEach((r) => addDD(str(r['BP Code']), dpClean(r['Depo'])));
     const dlrTg = new Map(); (input.target || []).forEach((r) => { const bp = str(r['BP']), dp = dpClean(r['DEPO']); if (!bp || !dp) return; if (!dlrTg.has(bp)) dlrTg.set(bp, []); dlrTg.get(bp).push(dp); });
     const dealerDepo = new Map([...[...dlrTg].map(([k, v]) => [k, mode(v)]), ...[...dlrDp].map(([k, v]) => [k, mode(v)])]);
+    // the same dealer can sit in different depos for different salesmen / brands (e.g. TIARA CELL: Samsung in CEMPAKA, Xiaomi + Tecno in ROXY),
+    // so the depo of a salesman + dealer pair comes first: Plan Visit column Depo for that pair, else Target DEPO for that UNIQ SC + BP
+    const sdP = new Map(), sdT = new Map(), addSDp = (m, k, dp) => { if (!dp) return; if (!m.has(k)) m.set(k, []); m.get(k).push(dp); };
+    input.plan.forEach((r) => addSDp(sdP, str(r['Sales ID']) + '|' + str(r['BP Code']), dpClean(r['Depo'])));
+    (input.target || []).forEach((r) => addSDp(sdT, str(r['UNIQ SC']) + '|' + str(r['BP']), dpClean(r['DEPO'])));
+    const sdDepo = new Map([...[...sdT].map(([k, v]) => [k, mode(v)]), ...[...sdP].map(([k, v]) => [k, mode(v)])]);
+    const pairDepo = (sid, bp) => sdDepo.get(str(sid) + '|' + str(bp)) || dealerDepo.get(str(bp));
     // depo of each salesman (one main depo): most frequent depo of his plans' dealers, else column DEPO in Target
     const dpList = new Map();
     (input.target || []).forEach((r) => { const id = str(r['UNIQ SC']), dp = dpClean(r['DEPO']); if (!id || !dp) return; if (!dpList.has(id)) dpList.set(id, []); dpList.get(id).push(dp); });
-    const smPlanDp = new Map(); input.plan.forEach((r) => { const id = str(r['Sales ID']), dp = dealerDepo.get(str(r['BP Code'])); if (!id || !dp) return; if (!smPlanDp.has(id)) smPlanDp.set(id, []); smPlanDp.get(id).push(dp); });
+    const smPlanDp = new Map(); input.plan.forEach((r) => { const id = str(r['Sales ID']), dp = pairDepo(id, str(r['BP Code'])); if (!id || !dp) return; if (!smPlanDp.has(id)) smPlanDp.set(id, []); smPlanDp.get(id).push(dp); });
     const depoMap = new Map([...[...dpList].map(([k, v]) => [k, mode(v)]), ...[...smPlanDp].map(([k, v]) => [k, mode(v)])]);
     const depoOf = (sid) => depoMap.get(sid) || '';
-    const recDepo = (sid, bp) => dealerDepo.get(str(bp)) || depoOf(sid);
+    const recDepo = (sid, bp) => pairDepo(sid, bp) || depoOf(sid);
     // all depos a salesman works in (for filtering salesman rows by depo)
     const depoSet = new Map(); const addSD = (id, dp) => { if (!id || !dp) return; if (!depoSet.has(id)) depoSet.set(id, new Set()); depoSet.get(id).add(dp); };
     smPlanDp.forEach((v, k) => v.forEach((dp) => addSD(k, dp))); depoMap.forEach((dp, k) => addSD(k, dp));
@@ -1183,7 +1196,8 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
         const r1 = (m) => Math.round(m * 10) / 10, med = ok.length ? (ok.length % 2 ? ok[(ok.length - 1) / 2] : (ok[ok.length / 2 - 1] + ok[ok.length / 2]) / 2) : null;
         visit_time.push({ sales_id: x0.sid, salesman: names.get(x0.sid) || x0.name || x0.sid, brand: x0.brand, depo: x0.dp || '', dealer: x0.dealer, dealer_name: x0.dname, visits: xs.length,
           n_dur: ok.length, avg_dur: ok.length ? r1(ok.reduce((t, m) => t + m, 0) / ok.length) : null, med_dur: med == null ? null : r1(med), min_dur: ok.length ? ok[0] : null, max_dur: ok.length ? ok[ok.length - 1] : null,
-          tot_dur_h: Math.round(ok.reduce((t, m) => t + m, 0) / 6) / 10, n_excl: xs.length - ok.length, n_lead: ld.length, avg_lead: ld.length ? r1(ld.reduce((t, m) => t + m, 0) / ld.length) : null }); }); }
+          tot_dur_h: Math.round(ok.reduce((t, m) => t + m, 0) / 6) / 10, n_excl: xs.length - ok.length, n_lead: ld.length, avg_lead: ld.length ? r1(ld.reduce((t, m) => t + m, 0) / ld.length) : null,
+          min_lead: ld.length ? Math.min(...ld) : null, max_lead: ld.length ? Math.max(...ld) : null }); }); }
     let detail = null;
     if (opts && opts.detail) {
       const unplKeys = new Set(V.filter((v) => !v.planned).map((v) => v.key)), plKeys = new Set(V.filter((v) => v.planned).map((v) => v.key));
@@ -1876,6 +1890,10 @@ window.dash = (function () {
     ['g', 'Durasi visit & travel time · hanya Visit'],
     ['vis_dur_avg', 'Rata-rata durasi visit', ['dari ', ['vis_dur_n'], ' visit · > 4 jam tidak dihitung']],
     ['lead_avg', 'Rata-rata travel time', ['Mulai + Durasi Kunjungan → mulai visit berikutnya · ', ['lead_n'], ' jeda']],
+    ['vis_dur_min', 'Visit tercepat', null],
+    ['vis_dur_max', 'Visit terlama', null],
+    ['lead_min', 'Travel time tercepat', null],
+    ['lead_max', 'Travel time terlama', null],
     ['g', 'Call dengan transaksi · tidak dihitung EC'],
     ['call_tx', 'Call dengan transaksi', ['dari ', ['calls'], ' call ada billing hari itu']],
     ['sales_call_tx', 'Sales dari call', ['Billing di hari call ke dealer itu']]
@@ -1922,10 +1940,11 @@ window.dash = (function () {
       if (f === 'missed') v = row.planned - row.executed;
       if (f === 'off_days' && v === undefined) { el.textContent = '–'; return; }
       if (v === undefined || v === null) { el.textContent = '–'; return; }
-      if (f === 'vis_dur_avg' || f === 'lead_avg') { el.textContent = window.ecFmtMin(v); return; }
+      if (/^(vis_dur_avg|lead_avg|vis_dur_min|vis_dur_max|lead_min|lead_max)$/.test(f)) { el.textContent = window.ecFmtMin(v); return; }
       el.textContent = ['visit_call', 'planned', 'extra', 'executed', 'ec_same_day', 'ec_same_week', 'missed', 'unplanned', 'off_days', 'visits', 'ec_visits', 'calls', 'plan_visits', 'off_visits', 'vis_dur_n', 'lead_n', 'ec_plan', 'ec_off', 'call_tx'].includes(f) ? int(v) : f === 'sales_same_day_ec' || f === 'sales_call_tx' ? 'Rp ' + rpM(v) : f === 'sales_total' ? rpM(v) : pct(v);
     });
     { const lv = document.getElementById('lv-mtd'); lv.textContent = row && row.off_days !== undefined ? window.ecFmt.lvCats(row) : 'Tambahkan sheet Adjustment Data Sales'; }
+    if (window.ecVtExtFill) window.ecVtExtFill('tile-', row);
     const tg = ecTarget(row), tEl = document.getElementById('tgt-mtd'), vEl = document.querySelector('#tile-ec_same_day_pct .val');
     tEl.textContent = row ? tg.text : ''; tEl.className = 'tgt' + (tg.ok === true ? ' good' : tg.ok === false ? ' bad' : '');
     vEl.style.color = row && tg.ok !== null ? (tg.ok ? 'var(--color-ok)' : 'var(--color-bad)') : '';
@@ -2169,6 +2188,10 @@ window.dash = (function () {
     ['g', 'Durasi visit & travel time · hanya Visit'],
     ['vis_dur_avg', 'Rata-rata durasi visit', 'min', ['dari ', ['vis_dur_n', 'int'], ' visit · bulan: ', ['k', 'vis_dur_avg']]],
     ['lead_avg', 'Rata-rata travel time', 'min', ['Mulai + Durasi Kunjungan → visit berikutnya · bulan: ', ['k', 'lead_avg']]],
+    ['vis_dur_min', 'Visit tercepat', 'min', null],
+    ['vis_dur_max', 'Visit terlama', 'min', null],
+    ['lead_min', 'Travel time tercepat', 'min', null],
+    ['lead_max', 'Travel time terlama', 'min', null],
     ['g', 'Call dengan transaksi · tidak dihitung EC'],
     ['call_tx', 'Call dengan transaksi', 'int', ['dari ', ['calls', 'int'], ' call ada billing hari itu']],
     ['sales_call_tx', 'Sales dari call', 'rp', ['Billing di hari call ke dealer itu']]
@@ -2219,6 +2242,7 @@ window.dash = (function () {
       el.textContent = row ? fmt(kind, row[el.dataset.field]) : '—';
     });
     { const lv = document.getElementById('lv-day'); lv.textContent = row && row.off_days !== undefined ? window.ecFmt.lvCats(row) : 'Tambahkan sheet Adjustment Data Sales'; }
+    if (window.ecVtExtFill) window.ecVtExtFill('dtile-', row);
     const krow = sid ? (sAll.status === 'ok' ? sAll.data.find((r) => r.sales_id === sid) : null) : (k.status === 'ok' ? window.ecFmt.aggRow(k.data, b) : null);
     document.querySelectorAll('#daily .kmark').forEach((el) => {
       el.dataset.where = 'brand=' + enc(b);
@@ -2317,8 +2341,15 @@ window.dash = (function () {
   const sum = (a, f) => a.reduce((t, x) => t + f(x), 0);
   const ratio = (a, b) => (b ? a / b : 0);
   // Effective call = Visit with same-day billing (Calls with billing are counted separately as call_tx)
-  const vtX = (a) => { let ds = 0, dn = 0, ls = 0, ln = 0; a.forEach((x) => { if (x.act !== 'Visit') return; if (x.dm != null && x.dm > 0 && x.dm <= 240) { ds += x.dm; dn++; } if (x.lead != null) { ls += x.lead; ln++; } });
-    return { vis_dur_avg: dn ? Math.round(ds / dn * 10) / 10 : null, vis_dur_n: dn, lead_avg: ln ? Math.round(ls / ln * 10) / 10 : null, lead_n: ln }; };
+  const vtX = (a) => { let ds = 0, dn = 0, ls = 0, ln = 0, vmin = null, vmax = null, lmin = null, lmax = null;
+    const who = (x, m) => ({ m, s: x.name || x.sid, dl: x.dname || x.dealer, d: x.d });
+    a.forEach((x) => { if (x.act !== 'Visit') return;
+      if (x.dm != null && x.dm > 0 && x.dm <= 240) { ds += x.dm; dn++; if (!vmin || x.dm < vmin.m) vmin = who(x, x.dm); if (!vmax || x.dm > vmax.m) vmax = who(x, x.dm); }
+      if (x.lead != null) { ls += x.lead; ln++; if (!lmin || x.lead < lmin.m) lmin = who(x, x.lead); if (!lmax || x.lead > lmax.m) lmax = who(x, x.lead); } });
+    const r1 = (m) => Math.round(m * 10) / 10;
+    return { vis_dur_avg: dn ? r1(ds / dn) : null, vis_dur_n: dn, lead_avg: ln ? r1(ls / ln) : null, lead_n: ln,
+      vis_dur_min: vmin ? r1(vmin.m) : null, vis_dur_max: vmax ? r1(vmax.m) : null, lead_min: lmin ? r1(lmin.m) : null, lead_max: lmax ? r1(lmax.m) : null,
+      vt_ext: { vmin, vmax, lmin, lmax } }; };
   const isPl = (x) => x.plan === 'Planned', isEcB = (x) => x.act === 'Visit' && !(x.extra && !(x.sd > 0)), nV = (a) => a.filter(isEcB).length;
   const ecX = (a) => { const vis = a.filter(isEcB), pv = vis.filter(isPl), uv = vis.filter((x) => !isPl(x)), ecP = pv.filter((x) => x.ecd).length, ecU = uv.filter((x) => x.ecd).length;
     return { visits: a.filter((x) => x.act === 'Visit').length, ec_visits: vis.length, calls: a.filter((x) => x.act === 'Call').length, plan_visits: pv.length, off_visits: uv.length, ec_plan: ecP, ec_plan_pct: ratio(ecP, pv.length), ec_off: ecU, ec_off_pct: ratio(ecU, uv.length), call_tx: a.filter((x) => x.act === 'Call' && x.sd > 0).length, ...vtX(a) }; };
@@ -3079,6 +3110,19 @@ document.addEventListener('click',function(e){var t=e.target.closest&&e.target.c
 })();
 </script>
 <script>
+// who / which dealer / which day for the shortest and longest visit and travel time tiles
+(function () {
+  const fD = (s) => d3.utcFormat('%a %-d %b')(new Date(Math.round((s - 25569) * 864e5)));
+  const txt = (e) => (e ? e.s + ' · ' + e.dl + ' · ' + fD(e.d) : 'Belum ada data');
+  const fill = (pre, row) => { const x = (row && row.vt_ext) || {};
+    [['vis_dur_min', 'vmin'], ['vis_dur_max', 'vmax'], ['lead_min', 'lmin'], ['lead_max', 'lmax']].forEach(([f, k]) => {
+      const t = document.getElementById(pre + f); if (!t) return; const c = t.querySelector('.cmp'); const v = x[k];
+      c.textContent = row && row.vt_ext ? txt(v) : 'Upload ulang file untuk data ini'; c.title = c.textContent; });
+  };
+  window.ecVtExtFill = fill;
+})();
+</script>
+<script>
 // Durasi visit & lead time per salesman + dealer (Bulan berjalan page)
 (function () {
   const $ = (id) => document.getElementById(id), tb = $('vt-table').tBodies[0];
@@ -3094,7 +3138,7 @@ document.addEventListener('click',function(e){var t=e.target.closest&&e.target.c
     if (!pager) pager = window.ecPager('vt-pager', '#vt-table', PG, draw);
     const int = F.int;
     tb.replaceChildren(...pager.slice(rows).map((r) => { const tr = document.createElement('tr'); tr.dataset.sid = r.sales_id;
-      [[r.salesman, 'l'], [r.brand, 'l'], [r.depo || '–', 'l'], [r.dealer_name + ' · ' + r.dealer, 'l'], [int(r.visits)], [mm(r.avg_dur), '', r.n_excl ? r.n_excl + ' visit > 4 jam tidak dihitung' : ''], [mm(r.med_dur)], [mm(r.min_dur)], [mm(r.max_dur)], [r.tot_dur_h != null ? r.tot_dur_h.toFixed(1) : '–'], [mm(r.avg_lead), '', r.n_lead ? 'dari ' + r.n_lead + ' jeda' : 'visit pertama hari itu / tidak ada jeda']]
+      [[r.salesman, 'l'], [r.brand, 'l'], [r.depo || '–', 'l'], [r.dealer_name + ' · ' + r.dealer, 'l'], [int(r.visits)], [mm(r.avg_dur), '', r.n_excl ? r.n_excl + ' visit > 4 jam tidak dihitung' : ''], [mm(r.med_dur)], [mm(r.min_dur)], [mm(r.max_dur)], [r.tot_dur_h != null ? r.tot_dur_h.toFixed(1) : '–'], [mm(r.avg_lead), '', r.n_lead ? 'dari ' + r.n_lead + ' jeda' : 'visit pertama hari itu / tidak ada jeda'], [mm(r.min_lead)], [mm(r.max_lead)]]
         .forEach(([t, c, tt]) => { const td = document.createElement('td'); td.textContent = t; if (c) td.className = c; if (tt) td.title = tt; tr.append(td); });
       return tr; }));
     $('vt-table').querySelectorAll('thead th').forEach((th) => th.setAttribute('aria-sort', th.dataset.k === sortK ? (asc ? 'ascending' : 'descending') : 'none'));
