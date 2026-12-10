@@ -876,7 +876,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
     const monthStartD = (d) => { const x = new Date(Math.round((d - 25569) * 864e5)); return Math.round(Date.UTC(x.getUTCFullYear(), x.getUTCMonth(), 1) / 864e5) + 25569; };
     const Pall = input.plan.filter((r) => num(r['PJP Date']) > 0 && inP(day(r['PJP Date']))).map((r, i) => ({
       i, d: day(r['PJP Date']), brand: str(r['Brand']), sid: str(r['Sales ID']), sname: str(r['Sales Name']), dealer: str(r['BP Code']), dname: str(r['Dealer']),
-      dtype: str(r['Dealer Type']), src: str(r['Source']), status: str(r['Status Visit'])
+      dtype: str(r['Dealer Type']), src: str(r['Source']), status: str(r['Status Visit']), rdp: r['Depo']
     }));
     const P = Pall.filter((p) => !isOffP(p.sid, p.d, p.dealer));
     const plansOnLeave = Pall.length - P.length;
@@ -914,29 +914,35 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
     // depo of each DEALER: column Depo in Plan Visit (most frequent per BP code), else column DEPO in Target for that BP;
     // every plan / visit / sale is counted in its dealer's depo, so a salesman who covers two depos (e.g. Apple Serang + Cilegon) shows in both
     const dpClean = (v) => { const s = str(v).replace(/\s+/g, ' ').trim(); return /^TAM\b|^DC\b|DEPO/i.test(s) && !/^=|#N\/A/.test(s) ? s.toUpperCase() : ''; };
+    // depo follows the Plan Visit rows of the month being processed and that month's Target sheet (other months' plans are ignored)
+    const mNext = Math.round(Date.UTC(cd.getUTCFullYear(), cd.getUTCMonth() + 1, 1) / 864e5) + 25569;
+    const planCur = input.plan.filter((r) => { const d = day(r['PJP Date']); return d >= m0 && d < mNext; });
     const dlrDp = new Map(), addDD = (bp, dp) => { if (!bp || !dp) return; if (!dlrDp.has(bp)) dlrDp.set(bp, []); dlrDp.get(bp).push(dp); };
-    input.plan.forEach((r) => addDD(str(r['BP Code']), dpClean(r['Depo'])));
+    planCur.forEach((r) => addDD(str(r['BP Code']), dpClean(r['Depo'])));
     const dlrTg = new Map(); (input.target || []).forEach((r) => { const bp = str(r['BP']), dp = dpClean(r['DEPO']); if (!bp || !dp) return; if (!dlrTg.has(bp)) dlrTg.set(bp, []); dlrTg.get(bp).push(dp); });
     const dealerDepo = new Map([...[...dlrTg].map(([k, v]) => [k, mode(v)]), ...[...dlrDp].map(([k, v]) => [k, mode(v)])]);
     // the same dealer can sit in different depos for different salesmen / brands (e.g. TIARA CELL: Samsung in CEMPAKA, Xiaomi + Tecno in ROXY),
     // so the depo of a salesman + dealer pair comes first: Plan Visit column Depo for that pair, else Target DEPO for that UNIQ SC + BP
     const sdP = new Map(), sdT = new Map(), addSDp = (m, k, dp) => { if (!dp) return; if (!m.has(k)) m.set(k, []); m.get(k).push(dp); };
-    input.plan.forEach((r) => addSDp(sdP, str(r['Sales ID']) + '|' + str(r['BP Code']), dpClean(r['Depo'])));
+    planCur.forEach((r) => addSDp(sdP, str(r['Sales ID']) + '|' + str(r['BP Code']), dpClean(r['Depo'])));
     (input.target || []).forEach((r) => addSDp(sdT, str(r['UNIQ SC']) + '|' + str(r['BP']), dpClean(r['DEPO'])));
     const sdDepo = new Map([...[...sdT].map(([k, v]) => [k, mode(v)]), ...[...sdP].map(([k, v]) => [k, mode(v)])]);
     const pairDepo = (sid, bp) => sdDepo.get(str(sid) + '|' + str(bp)) || dealerDepo.get(str(bp));
     // depo of each salesman (one main depo): most frequent depo of his plans' dealers, else column DEPO in Target
     const dpList = new Map();
     (input.target || []).forEach((r) => { const id = str(r['UNIQ SC']), dp = dpClean(r['DEPO']); if (!id || !dp) return; if (!dpList.has(id)) dpList.set(id, []); dpList.get(id).push(dp); });
-    const smPlanDp = new Map(); input.plan.forEach((r) => { const id = str(r['Sales ID']), dp = pairDepo(id, str(r['BP Code'])); if (!id || !dp) return; if (!smPlanDp.has(id)) smPlanDp.set(id, []); smPlanDp.get(id).push(dp); });
-    const depoMap = new Map([...[...dpList].map(([k, v]) => [k, mode(v)]), ...[...smPlanDp].map(([k, v]) => [k, mode(v)])]);
+    const smPlanDp = new Map(); planCur.forEach((r) => { const id = str(r['Sales ID']), dp = pairDepo(id, str(r['BP Code'])); if (!id || !dp) return; if (!smPlanDp.has(id)) smPlanDp.set(id, []); smPlanDp.get(id).push(dp); });
+    // salesman with no plan or target this month: fall back to his plans' Depo in other months
+    const smOld = new Map(); input.plan.forEach((r) => { const id = str(r['Sales ID']), dp = dpClean(r['Depo']); if (!id || !dp || smPlanDp.has(id) || dpList.has(id)) return; if (!smOld.has(id)) smOld.set(id, []); smOld.get(id).push(dp); });
+    const depoMap = new Map([...[...smOld].map(([k, v]) => [k, mode(v)]), ...[...dpList].map(([k, v]) => [k, mode(v)]), ...[...smPlanDp].map(([k, v]) => [k, mode(v)])]);
     const depoOf = (sid) => depoMap.get(sid) || '';
-    const recDepo = (sid, bp) => pairDepo(sid, bp) || depoOf(sid);
+    // a pair not in Plan Visit / Target (plans added by Adjustment Data Sales, visits or billing to other dealers) counts in the salesman's own depo
+    const recDepo = (sid, bp) => sdDepo.get(str(sid) + '|' + str(bp)) || depoOf(sid) || dealerDepo.get(str(bp));
     // all depos a salesman works in (for filtering salesman rows by depo)
     const depoSet = new Map(); const addSD = (id, dp) => { if (!id || !dp) return; if (!depoSet.has(id)) depoSet.set(id, new Set()); depoSet.get(id).add(dp); };
     smPlanDp.forEach((v, k) => v.forEach((dp) => addSD(k, dp))); depoMap.forEach((dp, k) => addSD(k, dp));
     const deposOf = (sid) => [...(depoSet.get(sid) || [])].sort((a, b) => (a === depoOf(sid) ? -1 : b === depoOf(sid) ? 1 : a.localeCompare(b))).join(', ');
-    T.forEach((v) => { v.dp = recDepo(v.sid, v.dealer); }); P.forEach((p) => { p.dp = recDepo(p.sid, p.dealer); }); B.forEach((b) => { b.dp = recDepo(b.sid, b.dealer); });
+    T.forEach((v) => { v.dp = recDepo(v.sid, v.dealer); }); P.forEach((p) => { p.dp = dpClean(p.rdp) || recDepo(p.sid, p.dealer); }); // a plan row keeps the Depo written on it B.forEach((b) => { b.dp = recDepo(b.sid, b.dealer); });
     const DEPOS = [...new Set([...depoMap.values(), ...dealerDepo.values()])].filter(Boolean).sort();
     const nameOf = (sid, fb) => names.get(sid) || fb || sid;
     T.forEach((t) => { t.brand = brandOf(t.sid); t.name = t.sc ? nameOf(t.sid, t.sname) : (t.sname || '(blank)'); });
@@ -1240,7 +1246,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
           const hol = isHol(d) ? holMap.get(d) : '';
           const st = out ? 'Dikeluarkan' : hol ? 'Libur' : off ? 'Izin' : d > cutoff ? 'Belum lewat' : vcKeys.has(d + sid + dealer) ? 'Dikunjungi' : vcBySDW.has(sid + '|' + dealer + '|' + week(d)) ? 'Dikunjungi hari lain' : 'Tidak dikunjungi';
           const adj = out ? r._adj : off ? 'TAKEOUT - ' + off : r._adj || '', anote = out ? r._note : hol ? 'Libur nasional: ' + hol : off ? lv.reason : r._note || '';
-          return { d, m: iso(ms).slice(0, 7), wk, sub: str(r['Submission ID']), ts: num(r['Timestamp']) || null, brand: str(r['Brand']), sid, name: str(r['Sales Name']), depo: recDepo(sid, dealer),
+          return { d, m: iso(ms).slice(0, 7), wk, sub: str(r['Submission ID']), ts: num(r['Timestamp']) || null, brand: str(r['Brand']), sid, name: str(r['Sales Name']), depo: dpClean(r['Depo']) || recDepo(sid, dealer),
             dealer, dname: str(r['Dealer']), dtype: str(r['Dealer Type']), src: str(r['Source']), freq: (r._adj === 'ADDITIONAL' || r._adj === 'REPLACEMENT' ? freqOf(sid, dealer) : '') || str(r['Visit Frequency']) || freqOf(sid, dealer), status: st, off, adj, anote, via: out ? '' : viaKey.get(d + sid + dealer) || '', dur: out ? null : (vDurDay.has(d + '|' + sid + '|' + dealer) ? vDurDay.get(d + '|' + sid + '|' + dealer) : null) };
         }),
         bills: B.map((b) => ({ dp: b.dp, d: b.d, w: b.w, type: b.type, sid: b.sid, sname: b.sname, sbrand: b.sbrand, dealer: b.dealer, dname: b.dname, art: b.art, desc: b.desc, ig: b.ig,
