@@ -23,8 +23,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
 <script>
-// compliance colour: >= 95% green, < 90% red, otherwise default text colour
-window.ecCompCls = (v) => (v == null || isNaN(v) ? '' : v >= 0.95 ? 'good' : v < 0.9 ? 'bad' : '');
+// compliance colour: >= 95% green, 90% to under 95% yellow, < 90% red
+window.ecCompCls = (v) => (v == null || isNaN(v) ? '' : v >= 0.95 ? 'good' : v < 0.9 ? 'bad' : 'warn');
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
 <style>
@@ -352,7 +352,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
     <div class="tiles" id="day-tiles"></div>
     <div class="card" id="day-sales-card">
       <h2>Salesman pada <span class="dlabel">—</span></h2>
-      <p class="note">EC = Visit dengan billing di hari yang sama (Call tidak dihitung; check-in tambahan hanya dihitung jika ada billing; Call trx = Call dengan billing). Klik salesman untuk memfilter tabel di bawah. Kepatuhan hijau ≥ 95%, merah &lt; 90%. Merah juga = 0 EC; % EC hijau jika ≥ 50%. <span class="bname">Semua brand</span>.</p>
+      <p class="note">EC = Visit dengan billing di hari yang sama (Call tidak dihitung; check-in tambahan hanya dihitung jika ada billing; Call trx = Call dengan billing). Klik salesman untuk memfilter tabel di bawah. Kepatuhan hijau ≥ 95%, kuning 90–95%, merah &lt; 90%. Merah juga = 0 EC; % EC hijau jika ≥ 50%. <span class="bname">Semua brand</span>.</p>
       <div class="scroll"><table id="day-sales" data-source="daily_salesman" data-row-key="date,sales_id">
         <thead><tr><th data-field="salesman" class="l" data-k="salesman">Salesman</th><th data-field="brand" class="l" data-k="brand">Brand</th><th data-field="depo" class="l" data-k="depo">Depo</th><th data-field="planned" data-k="planned">Plan</th><th data-field="missed" data-k="missed">Terlewat</th><th data-field="compliance" data-k="compliance">Kepatuhan</th><th data-field="executed" data-k="executed">Terlaksana</th><th data-field="extra" data-k="extra">Check-in tambahan</th><th data-field="unplanned" data-k="unplanned">Di luar plan</th><th data-field="visits" data-k="visits">Visit</th><th data-field="calls" data-k="calls">Call</th><th data-field="off_days" data-k="off_days">Cuti/sakit (hari)</th><th data-field="ec_same_day" data-k="ec_same_day">EC hari sama</th><th data-field="ec_same_day_pct" data-k="ec_same_day_pct">% EC hari sama</th><th data-field="ec_plan_pct" data-k="ec_plan_pct">EC sesuai plan</th><th data-field="ec_off_pct" data-k="ec_off_pct">EC luar plan</th><th data-field="call_tx" data-k="call_tx">Call trx</th><th data-field="sales_same_day_ec" data-k="sales_same_day_ec">Sales EC hari sama (Rp)</th></tr></thead>
         <tbody></tbody></table></div>
@@ -2956,7 +2956,7 @@ document.addEventListener('click',function(e){var t=e.target.closest&&e.target.c
 <script>
 // colour the Kepatuhan plan tiles (daily + month) by the compliance thresholds
 (function () {
-  const paint = (el) => { const v = parseFloat(el.textContent.replace(/,/g, '')); const c = isNaN(v) ? '' : window.ecCompCls(v / 100); el.style.color = c === 'good' ? 'var(--color-ok)' : c === 'bad' ? 'var(--color-bad)' : ''; };
+  const paint = (el) => { const v = parseFloat(el.textContent.replace(/,/g, '')); const c = isNaN(v) ? '' : window.ecCompCls(v / 100); el.style.color = c === 'good' ? 'var(--color-ok)' : c === 'bad' ? 'var(--color-bad)' : c === 'warn' ? 'var(--color-warn)' : ''; };
   ['#tile-compliance .val', '#dtile-compliance .val'].forEach((sel) => { const el = document.querySelector(sel); if (!el) return; paint(el); new MutationObserver(() => paint(el)).observe(el, { childList: true, characterData: true, subtree: true }); });
 })();
 </script>
