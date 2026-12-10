@@ -311,6 +311,24 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
 .ec .tiles .tgroup::after{order:1}
 .ec .tiles .tgroup .dlbtn{order:2;margin-left:0;font-weight:500;letter-spacing:0}
 .ec h2.ph.dlhead .dlbtn,.ec h2 .dlbtn{font-family:inherit}
+
+/* selected day / week pinned in the top bar while scrolling */
+.ec .stickybar{position:sticky}
+.ec .daymini{position:absolute;right:0;top:6px;display:flex;align-items:center;gap:8px;padding-left:12px;background:var(--color-bg)}
+.ec .daymini[hidden]{display:none}
+.ec .daymini .dm-lab{font-size:12px;color:var(--color-fg-muted)}
+.ec .daymini .smsel{height:30px;padding:0 8px;font-size:var(--cds-font-size-caption);border-color:var(--accent)}
+.ec .stickybar.has-mini .tabs{padding-right:15rem}
+@media (max-width:40rem){.ec .daymini{position:static;justify-content:flex-end;padding:6px 0 0}.ec .stickybar.has-mini .tabs{padding-right:0}}
+/* medium / split-screen widths: day picker on its own line, filters wrap without stray dividers, no scrollbar under the tabs */
+@media (max-width:75rem){
+ .ec .daymini{position:static;justify-content:flex-end;padding:6px 0 0;background:none}
+ .ec .stickybar.has-mini .tabs{padding-right:0}
+ .ec .stickybar .tabs{scrollbar-width:none}
+ .ec .stickybar .tabs::-webkit-scrollbar{display:none}
+ .ec .fbar{gap:8px 18px}
+ .ec .fbar .filters{border-left:0;padding:0}
+}
 </style>
 
 <div class="wrap"><div class="ec">
@@ -332,6 +350,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
   <div id="main" class="page">
   <div class="stickybar">
   <div class="tabs" role="tablist" aria-label="Tampilan"><button class="tab" role="tab" data-tab="daily" id="daily-tab">Harian</button><button class="tab" role="tab" data-tab="weekly" id="weekly-tab">Mingguan</button><button class="tab" role="tab" data-tab="mtd" id="mtd-tab">Bulan berjalan</button><button class="tab" role="tab" data-tab="plan" id="plan-tab">Monitoring plan</button><button class="tab" role="tab" data-tab="plandet" id="plandet-tab">Detail plan</button><button class="tab" role="tab" data-tab="freq" id="freq-tab">Plan &amp; frekuensi</button></div>
+  <div class="daymini" id="daymini" hidden><span class="dm-lab" id="daymini-lab">Hari</span><select id="day-pick-mini" class="smsel" aria-label="Pilih hari atau minggu"></select></div>
   <div class="fbar">
   <div class="filters" id="month-filter-row"><label for="month-pick"><span>Bulan</span></label><select id="month-pick" class="smsel" aria-label="Bulan data"></select></div>
   <div class="filters" id="brand-filter" role="group" aria-label="Brand"><span>Brand</span></div>
@@ -2947,7 +2966,11 @@ window.ecPager = function (hostId, scrollSel, st, redraw) {
 
 <script>
 /* when switching tabs while scrolled down, bring the new tab's top just under the sticky bar */
-document.addEventListener('click',function(e){var t=e.target.closest&&e.target.closest('.ec .stickybar .tab');if(!t)return;var m=document.getElementById('main');if(!m)return;var top=Math.max(0,m.getBoundingClientRect().top+window.scrollY-6);if(window.scrollY>top+1)requestAnimationFrame(function(){window.scrollTo({top:top})});},true);
+document.addEventListener('click',function(e){var t=e.target.closest&&e.target.closest('.ec .stickybar .tab');if(!t)return;var m=document.getElementById('main');if(!m)return;
+  /* Harian, Mingguan and Bulan berjalan: switching between them keeps the reader where they are */
+  var cur=document.querySelector('.ec .stickybar .tab[aria-selected="true"]'),from=cur&&cur.dataset.tab,to=t.dataset.tab,y=window.scrollY;
+  if(from!==to&&/^(daily|weekly|mtd)$/.test(from||'')&&/^(daily|weekly|mtd)$/.test(to||'')){var keep=function(){window.scrollTo({top:y})};requestAnimationFrame(keep);setTimeout(keep,150);setTimeout(keep,600);return;}
+  var top=Math.max(0,m.getBoundingClientRect().top+window.scrollY-6);if(window.scrollY>top+1)requestAnimationFrame(function(){window.scrollTo({top:top})});},true);
 </script>
 <script>
 /* status text stays on one line; full text shows on hover */
@@ -3272,6 +3295,27 @@ document.addEventListener('click',function(e){var t=e.target.closest&&e.target.c
     const fD = (iso) => d3.utcFormat('%-d %b %Y')(new Date(iso + 'T00:00:00Z'));
     el.textContent = 'Salesman baru: ' + L.map((x) => (x.name || x.sales_id) + ' dihitung mulai ' + fD(x.from) + (x.plans_removed ? ' (' + window.ecFmt.int(x.plans_removed) + ' plan sebelumnya tidak dihitung)' : '')).join('; ') + '.'; };
   dash.onData(() => requestAnimationFrame(() => { put('pd-start'); put('pw-start'); }));
+})();
+</script>
+<script>
+// keep the selected day / week visible in the top bar after the day picker scrolls out of view
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const src = $('day-pick'), mini = $('day-pick-mini'), box = $('daymini'), bar = document.querySelector('.ec .stickybar'), ctl = document.querySelector('#daily .dayctl'), sec = $('daily');
+  if (!src || !mini || !box || !bar || !ctl) return;
+  let out = false;
+  const sync = () => {
+    if (mini.options.length !== src.options.length || [...mini.options].some((o, i) => o.value !== src.options[i].value || o.text !== src.options[i].text)) mini.replaceChildren(...[...src.options].map((o) => new Option(o.text, o.value)));
+    mini.value = src.value; $('daymini-lab').textContent = /^W:/.test(src.value) ? 'Minggu' : 'Hari';
+  };
+  const show = () => { const on = out && !sec.hidden && src.options.length > 0; box.hidden = !on; bar.classList.toggle('has-mini', on); if (on) sync(); };
+  new MutationObserver(() => { sync(); show(); }).observe(src, { childList: true, subtree: true, attributes: true });
+  src.addEventListener('change', sync);
+  mini.addEventListener('change', () => { src.value = mini.value; src.dispatchEvent(new Event('change', { bubbles: true })); });
+  new MutationObserver(show).observe(sec, { attributes: true, attributeFilter: ['hidden'] });
+  const io = () => { const r = ctl.getBoundingClientRect(), b = bar.getBoundingClientRect(); out = r.bottom < b.bottom + 4; show(); };
+  window.addEventListener('scroll', io, { passive: true }); window.addEventListener('resize', io);
+  dash.onData(() => requestAnimationFrame(() => { sync(); io(); }));
 })();
 </script>
 </body>
