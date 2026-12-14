@@ -335,6 +335,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
   <header id="top">
     <h1>Effective Call — Region 5 B2B</h1>
     <p class="sub" id="src-line">Memuat data terbaru…</p>
+    <p class="sub" id="stale-line" hidden style="color:var(--color-warn)"></p>
     <div class="actrow">
     <div class="upd" id="upd">
       <label class="btn" id="upload-btn" for="file-in" role="button" tabindex="0">Upload file billing baru</label>
@@ -2893,18 +2894,30 @@ window.ecPager = function (hostId, scrollSel, st, redraw) {
       say('Menghitung effective call…'); await new Promise((r) => setTimeout(r, 30));
       // every Billing sheet is read (e.g. "Billing Sales B2B November" + "… Desember"); the Target sheet named after the latest month is used
       const all = (re) => wb.sheetNames.filter((n) => re.test(n.trim()));
-      const lastT = Math.max(0, ...wb.rows[pick(WANT.track)].map((r) => Math.floor(+r['Tgl. Kunjungan'] || 0)));
-      const mi = lastT ? new Date(Math.round((lastT - 25569) * 864e5)).getUTCMonth() : -1;
+      // one file can hold several months (e.g. November + Desember): every month with check-ins in Data Tracking Visit is calculated on its own,
+      // with check-ins up to that month's end and the Target sheet named after that month
       const MN = [['januari', 'january', 'jan'], ['februari', 'february', 'feb'], ['maret', 'march', 'mar'], ['april', 'apr'], ['mei', 'may'], ['juni', 'june', 'jun'], ['juli', 'july', 'jul'], ['agustus', 'august', 'agu', 'aug'], ['september', 'sep'], ['oktober', 'october', 'okt', 'oct'], ['november', 'nov'], ['desember', 'december', 'des', 'dec']];
-      const tSheet = (mi >= 0 && all(WANT.target).find((n) => MN[mi].some((w) => new RegExp('\\b' + w + '\\b', 'i').test(n)))) || pick(WANT.target);
-      const full = window.ecCompute({ plan: wb.rows[pick(WANT.plan)], track: wb.rows[pick(WANT.track)], bill: all(WANT.bill).flatMap((n) => wb.rows[n]), target: tSheet ? wb.rows[tSheet] : null, adjust: pick(WANT.adjust) ? wb.rows[pick(WANT.adjust)] : null, exempt: [...EC_PLAN_EXEMPT, ...(pick(WANT.exempt) ? wb.rows[pick(WANT.exempt)] : [])], plan_hide: EC_PLAN_HIDE, sales_start: EC_SALES_START, holidays: [...EC_HOLIDAYS, ...(pick(WANT.holidays) ? wb.rows[pick(WANT.holidays)] : [])] }, { detail: true });
-      const { detail, ...result } = full;
-      const doc = { file_name: file.name, uploaded_at: new Date().toISOString() };
-      const key = result.meta.period_start.slice(0, 7);
-      months[key] = { doc, result, detail, source: 'local' }; selKey = key;
+      const trackAll = wb.rows[pick(WANT.track)], billAll = all(WANT.bill).flatMap((n) => wb.rows[n]);
+      const mOf = (s) => { const d = new Date(Math.round((s - 25569) * 864e5)); return { y: d.getUTCFullYear(), m: d.getUTCMonth() }; };
+      const cntM = new Map(); trackAll.forEach((r) => { const s = Math.floor(+r['Tgl. Kunjungan'] || 0); if (s > 0) { const o = mOf(s), k = o.y * 12 + o.m; cntM.set(k, (cntM.get(k) || 0) + 1); } });
+      const lastK = Math.max(-1, ...cntM.keys());
+      // the latest month always; an earlier month only with enough check-ins to be a real month (not a few stray rows)
+      const runK = [...cntM.entries()].filter(([k, n]) => k === lastK || n >= 300).map(([k]) => k).sort((a, b) => a - b);
+      const calc = (k) => {
+        const y = Math.floor(k / 12), mi = k % 12, mEnd = Math.round(Date.UTC(y, mi + 1, 1) / 864e5) + 25569;
+        const tSheet = all(WANT.target).find((n) => MN[mi].some((w) => new RegExp('\\b' + w + '\\b', 'i').test(n))) || pick(WANT.target);
+        return window.ecCompute({ plan: wb.rows[pick(WANT.plan)], track: k === lastK ? trackAll : trackAll.filter((r) => Math.floor(+r['Tgl. Kunjungan'] || 0) < mEnd), bill: billAll, target: tSheet ? wb.rows[tSheet] : null, adjust: pick(WANT.adjust) ? wb.rows[pick(WANT.adjust)] : null, exempt: [...EC_PLAN_EXEMPT, ...(pick(WANT.exempt) ? wb.rows[pick(WANT.exempt)] : [])], plan_hide: EC_PLAN_HIDE, sales_start: EC_SALES_START, holidays: [...EC_HOLIDAYS, ...(pick(WANT.holidays) ? wb.rows[pick(WANT.holidays)] : [])] }, { detail: true });
+      };
+      const runs = []; let result = null;
+      for (const k of runK) {
+        say('Menghitung effective call ' + MN[k % 12][0].replace(/^./, (c) => c.toUpperCase()) + ' ' + Math.floor(k / 12) + '…'); await new Promise((r) => setTimeout(r, 30));
+        const { detail, ...res } = calc(k); const doc = { file_name: file.name, uploaded_at: new Date().toISOString() };
+        const key = res.meta.period_start.slice(0, 7); months[key] = { doc, result: res, detail, source: 'local' }; runs.push(key);
+        if (k === lastK) { selKey = key; result = res; }
+      }
       try { await idbSet(KEY2, { months: localMonths() }); await idbDel(KEY); } catch (e) { /* storage blocked: still show it */ }
-      use(doc, result, 'local', detail); window.ecFillMonths && window.ecFillMonths();
-      say('Selesai · data s.d. ' + fmtD(result.meta.latest_billing_date) + ' (kunjungan terakhir' + (result.meta.billing_max_date && result.meta.billing_max_date > result.meta.latest_billing_date ? '; billing setelah tanggal ini belum dihitung' : '') + '; ' + d3.format(',')(result.meta.rows.billing) + ' baris billing, ' + d3.format(',')(result.meta.rows.tracking) + ' check-in, ' + d3.format(',')(result.meta.rows.plan) + ' plan' + (result.meta.target && result.meta.target.has_target ? ', ' + d3.format(',')(result.meta.target.rows) + ' baris target' : ', tanpa sheet Target') + ').', 'ok');
+      const m = months[selKey]; use(m.doc, m.result, 'local', m.detail); window.ecFillMonths && window.ecFillMonths();
+      say('Selesai' + (runs.length > 1 ? ' · ' + runs.length + ' bulan (' + runs.map((k) => window.ecMonthLabel ? window.ecMonthLabel(k) : k).join(', ') + ')' : '') + ' · data s.d. ' + fmtD(result.meta.latest_billing_date) + ' (kunjungan terakhir' + (result.meta.billing_max_date && result.meta.billing_max_date > result.meta.latest_billing_date ? '; billing setelah tanggal ini belum dihitung' : '') + '; ' + d3.format(',')(result.meta.rows.billing) + ' baris billing, ' + d3.format(',')(result.meta.rows.tracking) + ' check-in, ' + d3.format(',')(result.meta.rows.plan) + ' plan' + (result.meta.target && result.meta.target.has_target ? ', ' + d3.format(',')(result.meta.target.rows) + ' baris target' : ', tanpa sheet Target') + ').', 'ok');
     } catch (e) {
       say((e && e.message) || 'File tidak bisa diproses.', 'err');
     } finally { btn.removeAttribute('aria-disabled'); input.value = ''; }
@@ -3077,6 +3090,12 @@ document.addEventListener('click',function(e){var t=e.target.closest&&e.target.c
     const cur = M.current();
     sel.replaceChildren(...keys.map((k, i) => new Option(lab(k) + (i === 0 ? ' (terbaru)' : ''), k)));
     if (cur) sel.value = cur; $('month-filter-row').hidden = !keys.length;
+    // a month processed by an older dashboard version lacks the newer fields (EC sesuai plan, durasi, travel time, call dengan transaksi)
+    Promise.all(keys.map(async (k) => { try { const r = await M.result(k); return r && r.kpi && !r.kpi.some((x) => x.vt_ext) ? k : null; } catch (e) { return null; } })).then((xs) => {
+      const old = xs.filter(Boolean), sl = $('stale-line');
+      [...sel.options].forEach((o) => { if (old.includes(o.value) && !/versi lama/.test(o.text)) o.text += ' · versi lama'; });
+      if (sl) { sl.hidden = !old.length; sl.textContent = old.length ? 'Data ' + old.map(lab).join(', ') + ' masih hasil proses dashboard versi lama, jadi sebagian angka kosong (–). Upload ulang file Excel bulan itu dengan halaman ini.' : ''; }
+    });
   };
   window.ecFillMonths();
   $('month-pick').addEventListener('change', (e) => { if (window.ecMonths) window.ecMonths.select(e.target.value); });
