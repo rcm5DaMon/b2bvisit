@@ -87,6 +87,8 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
 .tsum{display:flex;flex-wrap:wrap;gap:var(--cds-gap-sm) var(--cds-gap-lg);font-size:var(--cds-font-size-body);margin-bottom:var(--cds-gap-md)}
 .tsum b{font-family:var(--font-anthropic-serif);font-weight:600;font-size:1.25rem;font-variant-numeric:tabular-nums}
 @media (min-width:40rem){#dtile-sales_same_day_ec,#tile-sales_same_day_ec,#dtile-sales_call_tx,#tile-sales_call_tx{grid-column:span 2}}
+@media (min-width:40rem){#tile-vpv_act,#tile-vpv_tgt,#tile-vpv_req{grid-column:span 2}}
+#tile-vpv_act .val,#tile-vpv_tgt .val,#tile-vpv_req .val{overflow-wrap:anywhere}
 #dtile-sales_same_day_ec .val,#tile-sales_same_day_ec .val,#dtile-sales_call_tx .val,#tile-sales_call_tx .val{overflow-wrap:anywhere}
 @media (prefers-reduced-motion: reduce){*{transition:none!important}}
 </style>
@@ -1451,7 +1453,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
           }
           freq_check.push({ month: mk, sales_id: x.sid, salesman: mode(x.names.filter(Boolean)) || names.get(x.sid) || x.sid, brand: mode(x.brands.filter(Boolean)) || '', depo: recDepo(x.sid, x.dealer),
             dealer: x.dealer, dealer_name: mode(x.dnames.filter(Boolean)) || '', freq, freq_alt: alts.join(','), freq_base: nf, freq_n: n, plans: x.plans, plans_due: x.due_plans, plans_off: x.off, plans_hol: x.hol,
-            plan_sched: sched, plan_exp: E ? E.min : null, plan_max: E ? E.max : null, plan_per_wk: E ? E.per : null, plan_wk: pw.join('-'), wk_cov: wkCov, wk_act: wkAct, plan_status: ps, plan_note: notes.join('; '),
+            plan_sched: sched, plan_sched_due: x.days.filter((d) => d <= cutoff).length, plan_exp: E ? E.min : null, plan_max: E ? E.max : null, plan_per_wk: E ? E.per : null, plan_wk: pw.join('-'), wk_cov: wkCov, wk_act: wkAct, plan_status: ps, plan_note: notes.join('; '),
             dur_sum: Math.round(((vDur.get(k + '|' + mk) || {}).s || 0) * 10) / 10, dur_n: (vDur.get(k + '|' + mk) || {}).n || 0, avg_dur: (vDur.get(k + '|' + mk) || {}).n ? Math.round(vDur.get(k + '|' + mk).s / vDur.get(k + '|' + mk).n * 10) / 10 : null, visits, calls, due_to_date: due,
             gap: n ? Math.max(0, due - visits) : 0, pct: n ? visits / n : nf ? 1 : null, plan_vs_freq: !nf ? '' : ps === 'Plan kurang' ? 'Plan kurang' : ps === 'Plan lebih' ? 'Plan lebih' : ps === 'Perlu review' ? 'Perlu review' : 'Plan sesuai', status });
         });
@@ -1986,6 +1988,11 @@ window.dash = (function () {
     ['ec_off_pct', 'EC di luar plan', [['ec_off'], ' dari ', ['off_visits'], ' visit di luar plan']],
     ['sales_same_day_ec', 'Sales dari EC', ['dari total sales Rp ', ['sales_total']]],
     ['pct_sales_same_day_ec', '% sales dari EC', ['Sales EC ÷ total sales']],
+    ['g', 'Value per visit · sales EC hari sama vs target'],
+    ['vpv_act', 'Value per visit aktual', null],
+    ['vpv_tgt', 'Target value per visit', null],
+    ['vpv_ach', 'Pencapaian value per visit', null],
+    ['vpv_req', 'Value per visit yang dibutuhkan', null],
     ['g', 'Durasi visit & travel time · hanya Visit'],
     ['vis_dur_avg', 'Rata-rata durasi visit', ['dari ', ['vis_dur_n'], ' visit · > 4 jam tidak dihitung']],
     ['lead_avg', 'Rata-rata travel time', ['Mulai + Durasi Kunjungan → mulai visit berikutnya · ', ['lead_n'], ' jeda']],
@@ -2003,7 +2010,7 @@ window.dash = (function () {
     const d = document.createElement('div'); d.className = 'tile'; d.id = 'tile-' + f;
     const l = document.createElement('div'); l.className = 'lab'; l.textContent = lab;
     const v = document.createElement('div'); v.className = 'val dash-skeleton'; v.textContent = '—';
-    v.dataset.source = 'kpi'; v.dataset.field = f; v.dataset.where = 'brand=All';
+    if (!/^vpv_/.test(f)) { v.dataset.source = 'kpi'; v.dataset.field = f; v.dataset.where = 'brand=All'; }
     const c = document.createElement('div'); c.className = 'cmp';
     if (f === 'off_days') { c.id = 'lv-mtd'; c.textContent = 'Hari salesman cuti atau sakit'; }
     else (parts || []).forEach((p) => { if (typeof p === 'string') c.append(p); else { const s = document.createElement('span'); s.textContent = '—'; s.dataset.source = 'kpi'; s.dataset.field = p[0]; s.dataset.where = 'brand=All'; c.append(s); } });
@@ -2044,6 +2051,32 @@ window.dash = (function () {
     });
     { const lv = document.getElementById('lv-mtd'); lv.textContent = row && row.off_days !== undefined ? window.ecFmt.lvCats(row) : 'Tambahkan sheet Adjustment Data Sales'; }
     if (window.ecVtExtFill) window.ecVtExtFill('tile-', row);
+    // Value per visit (VpV): same-day EC sales per Visit vs target per planned visit, with time gone as the baseline
+    {
+      const res = dash.result && dash.result(), fcD = dash.data('freq_check'), tdD = dash.data('target_dealers');
+      const rpF = (v) => (v == null || !isFinite(v) ? '–' : 'Rp ' + d3.format(',.0f')(v)), pc = (v) => (v == null || !isFinite(v) ? '–' : d3.format('.1%')(v));
+      const put = (f, v, c, col) => { const t = document.getElementById('tile-' + f); if (!t) return; const ve = t.querySelector('.val'); ve.classList.remove('dash-skeleton'); ve.textContent = v; ve.style.color = col || ''; t.querySelector('.cmp').textContent = c; };
+      const ccol = (v) => { const c = window.ecCompCls(v); return c === 'good' ? 'var(--color-ok)' : c === 'bad' ? 'var(--color-bad)' : c === 'warn' ? 'var(--color-warn)' : ''; };
+      const mk = res && res.meta && res.meta.period_start ? res.meta.period_start.slice(0, 7) : '', sh = res && res.meta.freq_share && res.meta.freq_share[mk];
+      const dp = depoNow(), okR = (r) => (b === 'All' || r.brand === b) && (!dp || (r.depo || '') === dp) && (!sid || r.sales_id === sid);
+      const T = tdD.status === 'ok' ? tdD.data.filter(okR).reduce((t, r) => t + (+r.target || 0), 0) : 0;
+      const FC = fcD.status === 'ok' ? fcD.data.filter((r) => r.month === mk && okR(r)) : [];
+      const P = FC.reduce((t, r) => t + (r.plan_sched || 0), 0), Pd = FC.reduce((t, r) => t + (r.plan_sched_due != null ? r.plan_sched_due : 0), 0);
+      const TG = sh && sh.work_days ? sh.elapsed / sh.work_days : null;
+      const S = row ? row.sales_same_day_ec || 0 : 0, ST = row ? row.sales_total || 0 : 0, V = row ? (row.ec_visits != null ? row.ec_visits : row.visits || 0) : 0;
+      const E = row ? (row.ec_same_day != null ? row.ec_same_day : Math.round((row.ec_same_day_pct || 0) * V)) : 0;
+      const hasT = !!(res && res.meta.target && res.meta.target.has_target) && T > 0, hasDue = FC.some((r) => r.plan_sched_due != null);
+      if (!row) ['vpv_act', 'vpv_tgt', 'vpv_ach', 'vpv_req'].forEach((f) => put(f, '—', ''));
+      else {
+        const act = V ? S / V : null, tFull = hasT && P ? T / P : null, tTG = hasT && TG != null && Pd ? (T * TG) / Pd : null;
+        const ach = act != null && tFull ? act / tFull : null, left = P - Pd, req = hasT && left > 0 ? Math.max(0, T - ST) / left : null, sTG = hasT && TG ? S / (T * TG) : null;
+        const tgLab = TG != null ? 'time gone ' + d3.format('.1%')(TG) + ' (' + sh.elapsed + '/' + sh.work_days + ' hari kerja)' : 'time gone –';
+        put('vpv_act', rpF(act), V ? 'Sales EC ' + rpF(S) + ' ÷ ' + int(V) + ' semua visit = EC ' + d3.format('.1%')(E / V) + ' × ' + rpF(E ? S / E : 0) : 'Belum ada Visit');
+        put('vpv_tgt', !hasT || !P ? '–' : rpF(tFull), !hasT ? 'Tambahkan sheet Target bulan ini' : 'Target ' + rpF(T) + ' ÷ ' + int(P) + ' plan bulan ini');
+        put('vpv_ach', pc(ach), ach == null ? 'Aktual ÷ target value per visit' : 'Aktual ÷ target · ' + (act >= tFull ? 'lebih ' : 'kurang ') + rpF(Math.abs(act - tFull)) + ' per visit', ach == null ? '' : ccol(ach));
+        put('vpv_req', !hasT || !hasDue ? '–' : left > 0 ? rpF(req) : 'Bulan selesai', !hasT || !hasDue ? 'Sisa target ÷ plan tersisa' : left > 0 ? 'Sisa target ' + rpF(Math.max(0, T - ST)) + ' (target − total sales ' + rpF(ST) + ') ÷ ' + int(left) + ' plan tersisa' + (tFull ? ' · ' + d3.format('.1f')(req / tFull) + '× target per visit' : '') : 'Tidak ada plan tersisa bulan ini', left > 0 && tFull && req > tFull ? 'var(--color-bad)' : '');
+      }
+    }
     const tg = ecTarget(row), tEl = document.getElementById('tgt-mtd'), vEl = document.querySelector('#tile-ec_same_day_pct .val');
     tEl.textContent = row ? tg.text : ''; tEl.className = 'tgt' + (tg.ok === true ? ' good' : tg.ok === false ? ' bad' : '');
     vEl.style.color = row && tg.ok !== null ? (tg.ok ? 'var(--color-ok)' : 'var(--color-bad)') : '';
