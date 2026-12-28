@@ -482,11 +482,11 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
 
   <div class="card" id="target-card">
     <h2>Target vs aktual per dealer</h2>
-    <p class="note">Dealer bertarget (sheet Target). Aktual = billing no tax sejak tanggal 1. Kurang = target − aktual. <span class="bname">Semua brand</span>.</p>
+    <p class="note">Dealer bertarget (sheet Target). Aktual = billing no tax sejak tanggal 1 ke dealer bertarget. Total billing = semua billing, termasuk dealer tanpa target (lihat "Tanpa target, ada billing"; * = dealer ini punya target dengan salesman/brand lain). Kurang = target − aktual. <span class="bname">Semua brand</span>.</p>
     <p class="note warn" id="target-yearfix" hidden></p>
     <div class="tsum" id="target-sum"></div>
     <div class="filters" id="target-filter" role="group" aria-label="Filter dealer bertarget">
-      <button class="chip" type="button" data-tf="below">Di bawah target</button><button class="chip" type="button" data-tf="none">Belum belanja</button><button class="chip" type="button" data-tf="met">Tercapai</button><button class="chip" type="button" data-tf="all">Semua dealer</button>
+      <button class="chip" type="button" data-tf="below">Di bawah target</button><button class="chip" type="button" data-tf="none">Belum belanja</button><button class="chip" type="button" data-tf="met">Tercapai</button><button class="chip" type="button" data-tf="all">Semua dealer</button><button class="chip" type="button" data-tf="nt">Tanpa target, ada billing</button>
     </div>
     <input class="search" id="target-search" type="search" placeholder="Cari dealer atau salesman" aria-label="Cari dealer bertarget">
     <div class="scroll"><table id="target-table" data-source="target_dealers" data-row-key="sales_id,dealer_code">
@@ -1120,7 +1120,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
 
 
     // ---- target dealers with no purchase yet (optional Target sheet)
-    let target_open = [], target_dealers = [], target_meta = { has_target: false };
+    let target_open = [], target_dealers = [], target_none = [], target_meta = { has_target: false };
     if (input.target && input.target.length) {
       const need = ['UNIQ SC', 'BP', 'Brand', 'GRAND TOTAL'];
       const tm = checkColumns(input.target, need, 'Target'); if (tm.length) throw new Error(tm.join(' '));
@@ -1146,6 +1146,14 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
           achievement: ratio(a, t.target), gap: Math.max(0, t.target - a), billed: bought.has(k) ? 'Yes' : 'No',
           planned_visits: pl.get(k) || 0, visit_call: g ? g.n : 0, last_visit: g ? iso(g.last) : '' };
       }).sort((a, b) => b.gap - a.gap || b.target - a.target);
+      // billing to salesman + dealer pairs that are NOT in the Target sheet (counted in total billing, not in aktual)
+      { const tk = new Set(all.map((t) => t.sid + '|' + t.dealer)), tOther = new Map();
+        all.forEach((t) => { if (!tOther.has(t.dealer)) tOther.set(t.dealer, []); tOther.get(t.dealer).push((names.get(t.sid) || t.sname) + ' · ' + t.brands.join(', ')); });
+        const ng = new Map(); S2.forEach((b) => { const k = b.sid + '|' + b.dealer; if (tk.has(k)) return; const g = ng.get(k) || { sid: b.sid, dealer: b.dealer, dn: [], sn: [], br: [], net: 0, n: 0 }; g.net += b.net; g.n++; g.dn.push(b.dname); g.sn.push(b.sname); g.br.push(b.sbrand); ng.set(k, g); });
+        target_none = [...ng.values()].filter((g) => Math.abs(g.net) >= 1).map((g) => { const k = g.sid + '|' + g.dealer, v = vis.get(k);
+          return { sales_id: g.sid, salesman: names.get(g.sid) || mode(g.sn.filter(Boolean)) || g.sid, brand: mode(g.br.filter(Boolean)) || '', depo: recDepo(g.sid, g.dealer), dealer_code: g.dealer, dealer: mode(g.dn.filter(Boolean)) || '',
+            target: 0, actual: g.net, billing_rows: g.n, achievement: null, gap: 0, billed: g.net > 0 ? 'Yes' : 'No', planned_visits: pl.get(k) || 0, visit_call: v ? v.n : 0, last_visit: v ? iso(v.last) : '',
+            target_elsewhere: (tOther.get(g.dealer) || []).join('; ') }; }).sort((a, b) => b.actual - a.actual); }
       target_open = all.filter((t) => !bought.has(t.sid + '|' + t.dealer)).map((t) => {
         const k = t.sid + '|' + t.dealer, g = vis.get(k);
         return { sales_id: t.sid, salesman: names.get(t.sid) || t.sname, brand: t.brands.join(', '), dealer_code: t.dealer, dealer: t.dname, target: t.target,
@@ -1465,7 +1473,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-ant
     }
     smSplit.forEach((r) => Object.assign(r, lcnt(leaveIn.filter((x) => x.sales_id === r.sales_id && r.depo === depoOf(r.sales_id)))));
     salesmen.push(...smSplit);
-    return { meta, kpi, weekly, unplanned, timing, salesmen, candidates, target_open, target_dealers, extra_checkins, leave: leaveIn, plan_watch, freq_check, visit_time, daily_brand, daily_salesman, daily_visits, daily_missed, ...(detail ? { detail } : {}) };
+    return { meta, kpi, weekly, unplanned, timing, salesmen, candidates, target_open, target_dealers, target_none, extra_checkins, leave: leaveIn, plan_watch, freq_check, visit_time, daily_brand, daily_salesman, daily_visits, daily_missed, ...(detail ? { detail } : {}) };
   }
   root.ecCompute = compute;
   root.ecRequired = REQ;
@@ -2262,17 +2270,25 @@ window.dash = (function () {
     const b = brandNow(), sid = window.ecFmt.smId(), s = q.value.trim().toLowerCase();
     const base = d.data.filter((r) => (b === 'All' || r.brand.split(', ').includes(b)) && window.ecFmt.inDepo(r) && (!sid || r.sales_id === sid));
     const T = base.reduce((t, r) => t + r.target, 0), A = base.reduce((t, r) => t + r.actual, 0);
+    const ntD = dash.data('target_none'), NT = ntD.status === 'ok' ? ntD.data.filter((r) => (b === 'All' || r.brand === b) && window.ecFmt.inDepo(r) && (!sid || r.sales_id === sid)) : [], NTs = NT.reduce((t, r) => t + r.actual, 0);
     const below = base.filter((r) => r.actual < r.target).length, nob = base.filter((r) => r.billed === 'No'), nov = nob.filter((r) => !r.visit_call).length;
-    [['Rp ' + rp(T), 'target'], ['Rp ' + rp(A), 'aktual'], [pct(A / (T || 1)), 'pencapaian', A < T ? 'bad' : 'good'], [int(below) + ' dari ' + int(base.length), 'dealer di bawah target'], [int(nob.length), 'belum belanja (' + int(nov) + ' belum dikunjungi)', nob.length ? 'bad' : '']]
-      .forEach(([v, l, c]) => { const x = document.createElement('div'); const vv = document.createElement('b'); vv.textContent = v; if (c) vv.className = c; x.append(vv, ' ' + l); sumEl.append(x); });
-    const rows = base.filter((r) => (tf === 'all' || (tf === 'below' && r.actual < r.target) || (tf === 'none' && r.billed === 'No') || (tf === 'met' && r.actual >= r.target)) && (!s || (r.dealer + ' ' + r.salesman).toLowerCase().includes(s)))
+    // total billing for the same filter (every dealer, also dealers without a target), from the KPI rows
+    const kD = dash.data('kpi'), sD = dash.data('salesmen');
+    const kr = sid ? (sD.status === 'ok' ? sD.data.find((r) => r.sales_id === sid) : null) : (kD.status === 'ok' ? window.ecFmt.aggRow(kD.data, b) : null);
+    const TB = kr ? kr.sales_total || 0 : null;
+    [['Rp ' + rp(T), 'target'], ['Rp ' + rp(A), 'aktual'], [pct(A / (T || 1)), 'pencapaian', A < T ? 'bad' : 'good'],
+      ...(TB != null ? [['Rp ' + rp(TB), 'total billing', '', 'Semua billing ' + (b === 'All' ? '' : b + ' ') + 'bulan ini, termasuk dealer yang tidak ada di sheet Target (selisih Rp ' + rp(Math.max(0, TB - A)) + ')'], [pct(TB / (T || 1)), 'total billing ÷ target', TB < T ? 'bad' : 'good', 'Total billing ÷ target']] : []),
+      [int(below) + ' dari ' + int(base.length), 'dealer di bawah target'], [int(nob.length), 'belum belanja (' + int(nov) + ' belum dikunjungi)', nob.length ? 'bad' : ''], [int(NT.length), 'dealer tanpa target ada billing (Rp ' + rp(NTs) + ')', '', 'Salesman + dealer yang tidak ada di sheet Target tapi ada billing bulan ini · aktual + ini = total billing']]
+      .forEach(([v, l, c, tip]) => { const x = document.createElement('div'); const vv = document.createElement('b'); vv.textContent = v; if (c) vv.className = c; x.append(vv, ' ' + l); if (tip) x.title = tip; sumEl.append(x); });
+    const rows = (tf === 'nt' ? NT : base).filter((r) => (tf === 'nt' || tf === 'all' || (tf === 'below' && r.actual < r.target) || (tf === 'none' && r.billed === 'No') || (tf === 'met' && r.actual >= r.target)) && (!s || (r.dealer + ' ' + r.salesman).toLowerCase().includes(s)))
       .sort((a, c) => { const x = a[sortK], y = c[sortK]; const o = typeof x === 'string' ? String(x).localeCompare(String(y)) : x - y; return asc ? o : -o; });
     const frag = document.createDocumentFragment();
     rows.forEach((r) => {
       const tr = document.createElement('tr'); tr.dataset.key = encodeURIComponent(r.sales_id) + ',' + encodeURIComponent(r.dealer_code);
-      [[r.salesman, 'l'], [r.brand, 'l'], [r.depo || '–', 'l'], [r.dealer, 'l'], [rp(r.target)], [rp(r.actual), r.billed === 'No' ? 'bad' : ''], [pct(r.achievement), r.achievement >= 1 ? 'good' : r.billed === 'No' ? 'bad' : ''], [r.gap ? rp(r.gap) : '–'],
+      const nt = !r.target && r.achievement == null;
+      [[r.salesman, 'l'], [r.brand, 'l'], [r.depo || '–', 'l'], [r.dealer + (nt && r.target_elsewhere ? ' *' : ''), 'l', nt ? 'Tidak ada di sheet Target untuk salesman ini' + (r.target_elsewhere ? ' · target dealer ini ada di: ' + r.target_elsewhere : '') : ''], [nt ? '–' : rp(r.target)], [rp(r.actual), r.billed === 'No' && !nt ? 'bad' : ''], [nt ? '–' : pct(r.achievement), nt ? '' : r.achievement >= 1 ? 'good' : r.billed === 'No' ? 'bad' : ''], [r.gap ? rp(r.gap) : '–'],
         [int(r.planned_visits), r.planned_visits === 0 && r.actual < r.target ? 'bad' : ''], [int(r.visit_call), r.visit_call === 0 && r.actual < r.target ? 'bad' : ''], [fd(r.last_visit), 'l' + (r.last_visit ? '' : ' bad')]]
-        .forEach(([t, c]) => { const td = document.createElement('td'); td.textContent = t; if (c) td.className = c; tr.appendChild(td); });
+        .forEach(([t, c, tip]) => { const td = document.createElement('td'); td.textContent = t; if (c) td.className = c; if (tip) td.title = tip; tr.appendChild(td); });
       frag.appendChild(tr);
     });
     tb.appendChild(frag);
